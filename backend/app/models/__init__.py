@@ -1,14 +1,14 @@
-
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Float,
     ForeignKey,
     Integer,
-    JSON,
     Numeric,
     String,
     Text,
@@ -19,7 +19,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from decimal import Decimal
 
 
 class TimestampMixin:
@@ -45,7 +44,6 @@ class UUIDMixin:
     )
 
 
-
 class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
@@ -54,9 +52,7 @@ class User(UUIDMixin, TimestampMixin, Base):
     )
     hashed_password: Mapped[str | None] = mapped_column(String(255))
     full_name: Mapped[str | None] = mapped_column(String(150))
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     shopping_sessions: Mapped[list["ShoppingSession"]] = relationship(
         back_populates="user",
@@ -72,24 +68,15 @@ class User(UUIDMixin, TimestampMixin, Base):
     )
 
 
-
 class Retailer(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "retailers"
 
-    name: Mapped[str] = mapped_column(
-        String(150), unique=True, nullable=False
-    )
+    name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
     website_url: Mapped[str | None] = mapped_column(String(500))
     country_code: Mapped[str | None] = mapped_column(String(2))
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    listings: Mapped[list["ProductListing"]] = relationship(
-        back_populates="retailer"
-    )
-
-
+    listings: Mapped[list["ProductListing"]] = relationship(back_populates="retailer")
 
 
 class Product(UUIDMixin, TimestampMixin, Base):
@@ -102,17 +89,12 @@ class Product(UUIDMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
 
     # Flexible product specifications.
-    attributes: Mapped[dict] = mapped_column(
-        JSON, default=dict, nullable=False
-    )
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
 
-    listings: Mapped[list["ProductListing"]] = relationship(
-        back_populates="product"
-    )
+    listings: Mapped[list["ProductListing"]] = relationship(back_populates="product")
     wishlist_items: Mapped[list["WishlistItem"]] = relationship(
         back_populates="product"
     )
-
 
 
 class ProductListing(UUIDMixin, TimestampMixin, Base):
@@ -141,30 +123,18 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
 
-    price: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    currency: Mapped[str] = mapped_column(
-        String(3), default="MAD", nullable=False
-    )
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="MAD", nullable=False)
 
     seller_name: Mapped[str | None] = mapped_column(String(200))
     availability: Mapped[str] = mapped_column(
         String(50), default="unknown", nullable=False
     )
-    condition: Mapped[str] = mapped_column(
-        String(50), default="new", nullable=False
-    )
-    last_checked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    condition: Mapped[str] = mapped_column(String(50), default="new", nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    product: Mapped["Product"] = relationship(
-        back_populates="listings"
-    )
-    retailer: Mapped["Retailer"] = relationship(
-        back_populates="listings"
-    )
+    product: Mapped["Product"] = relationship(back_populates="listings")
+    retailer: Mapped["Retailer"] = relationship(back_populates="listings")
     price_history: Mapped[list["PriceHistory"]] = relationship(
         back_populates="listing",
         cascade="all, delete-orphan",
@@ -181,12 +151,8 @@ class PriceHistory(UUIDMixin, Base):
         index=True,
     )
 
-    price: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), nullable=False
-    )
-    currency: Mapped[str] = mapped_column(
-        String(3), nullable=False
-    )
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -194,11 +160,7 @@ class PriceHistory(UUIDMixin, Base):
         index=True,
     )
 
-    listing: Mapped["ProductListing"] = relationship(
-        back_populates="price_history"
-    )
-
-
+    listing: Mapped["ProductListing"] = relationship(back_populates="price_history")
 
 
 class ShoppingSession(UUIDMixin, TimestampMixin, Base):
@@ -213,20 +175,12 @@ class ShoppingSession(UUIDMixin, TimestampMixin, Base):
 
     budget_min: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     budget_max: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    currency: Mapped[str] = mapped_column(
-        String(3), default="MAD", nullable=False
-    )
+    currency: Mapped[str] = mapped_column(String(3), default="MAD", nullable=False)
 
-    preferences: Mapped[dict] = mapped_column(
-        JSON, default=dict, nullable=False
-    )
-    status: Mapped[str] = mapped_column(
-        String(50), default="pending", nullable=False
-    )
+    preferences: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
 
-    user: Mapped["User | None"] = relationship(
-        back_populates="shopping_sessions"
-    )
+    user: Mapped["User | None"] = relationship(back_populates="shopping_sessions")
     search_results: Mapped[list["SearchResult"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
@@ -235,8 +189,6 @@ class ShoppingSession(UUIDMixin, TimestampMixin, Base):
         back_populates="session",
         cascade="all, delete-orphan",
     )
-
-
 
 
 class SearchResult(UUIDMixin, Base):
@@ -268,11 +220,8 @@ class SearchResult(UUIDMixin, Base):
     captured_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     captured_currency: Mapped[str | None] = mapped_column(String(3))
 
-    session: Mapped["ShoppingSession"] = relationship(
-        back_populates="search_results"
-    )
+    session: Mapped["ShoppingSession"] = relationship(back_populates="search_results")
     listing: Mapped["ProductListing | None"] = relationship()
-
 
 
 class WishlistItem(UUIDMixin, Base):
@@ -297,14 +246,8 @@ class WishlistItem(UUIDMixin, Base):
         index=True,
     )
 
-    user: Mapped["User"] = relationship(
-        back_populates="wishlist_items"
-    )
-    product: Mapped["Product"] = relationship(
-        back_populates="wishlist_items"
-    )
-
-
+    user: Mapped["User"] = relationship(back_populates="wishlist_items")
+    product: Mapped["Product"] = relationship(back_populates="wishlist_items")
 
 
 class ShippingProfile(UUIDMixin, TimestampMixin, Base):
@@ -316,24 +259,16 @@ class ShippingProfile(UUIDMixin, TimestampMixin, Base):
         index=True,
     )
 
-    country_code: Mapped[str] = mapped_column(
-        String(2), default="MA", nullable=False
-    )
+    country_code: Mapped[str] = mapped_column(String(2), default="MA", nullable=False)
     city: Mapped[str] = mapped_column(String(150), nullable=False)
     postal_code: Mapped[str | None] = mapped_column(String(20))
 
     preferred_currency: Mapped[str] = mapped_column(
         String(3), default="MAD", nullable=False
     )
-    is_default: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
-    user: Mapped["User"] = relationship(
-        back_populates="shipping_profiles"
-    )
-
-
+    user: Mapped["User"] = relationship(back_populates="shipping_profiles")
 
 
 class AgentRun(UUIDMixin, Base):
@@ -344,16 +279,10 @@ class AgentRun(UUIDMixin, Base):
         index=True,
     )
 
-    agent_name: Mapped[str] = mapped_column(
-        String(100), nullable=False
-    )
-    status: Mapped[str] = mapped_column(
-        String(50), default="pending", nullable=False
-    )
+    agent_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
 
-    input_data: Mapped[dict] = mapped_column(
-        JSON, default=dict, nullable=False
-    )
+    input_data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     output_data: Mapped[dict | None] = mapped_column(JSON)
     error_message: Mapped[str | None] = mapped_column(Text)
 
@@ -361,12 +290,8 @@ class AgentRun(UUIDMixin, Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer)
     completion_tokens: Mapped[int | None] = mapped_column(Integer)
 
-    started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
-    finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     session: Mapped["ShoppingSession | None"] = relationship(
         back_populates="agent_runs"

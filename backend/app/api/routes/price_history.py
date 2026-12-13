@@ -1,0 +1,73 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_db
+from app.schemas.price_history import PriceHistoryCreate, PriceHistoryRead
+from app.services import PriceHistoryService
+
+router = APIRouter()
+
+
+def get_price_history_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> PriceHistoryService:
+    return PriceHistoryService(session)
+
+
+@router.post(
+    "/",
+    response_model=PriceHistoryRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_price(
+    data: PriceHistoryCreate,
+    service: Annotated[
+        PriceHistoryService,
+        Depends(get_price_history_service),
+    ],
+):
+    return await service.record_price(
+        listing_id=data.listing_id,
+        price=data.price,
+        currency=data.currency,
+    )
+
+
+@router.get(
+    "/listing/{listing_id}",
+    response_model=list[PriceHistoryRead],
+)
+async def get_listing_price_history(
+    listing_id: UUID,
+    service: Annotated[
+        PriceHistoryService,
+        Depends(get_price_history_service),
+    ],
+):
+    return await service.get_listing_history(listing_id)
+
+
+@router.get("/{history_id}", response_model=PriceHistoryRead)
+async def get_price_history_record(
+    history_id: UUID,
+    service: Annotated[
+        PriceHistoryService,
+        Depends(get_price_history_service),
+    ],
+):
+    return await service.get_history(history_id)
+
+
+@router.delete("/{history_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_price_history_record(
+    history_id: UUID,
+    service: Annotated[
+        PriceHistoryService,
+        Depends(get_price_history_service),
+    ],
+):
+    await service.delete_history(history_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
