@@ -221,13 +221,11 @@ OPENAI_API_KEY=
 Notes:
 
 - **`POSTGRES_PASSWORD_URLENCODED` is required by [`compose.yaml`](compose.yaml)**
-  but is **not** defined in [`.env.example`](.env.example) yet. Add it manually.
+  and is included in [`.env.example`](.env.example).
 - It must be the **URL-encoded** form of `POSTGRES_PASSWORD`, because Compose embeds
   it in a `postgresql+asyncpg://` URL. Characters such as `@`, `:`, `/`, `#` and `%`
   must be encoded (for example, `@` becomes `%40`). A plain alphanumeric password is
   identical in both variables.
-- `.env.example` currently defines `ENVIRONMENT` and `OPENAI_API_KEY` twice. Remove
-  the duplicates; the last value wins.
 - `DATABASE_URL` can stay empty for this workflow: Compose builds it for the backend
   container from the PostgreSQL variables.
 
@@ -488,7 +486,7 @@ your local `.env`.
 | `DATABASE_URL` | Backend | SQLAlchemy async database URL. **Required** (no default). Compose builds it for the container; set it for local development |
 | `POSTGRES_USER` | Compose / PostgreSQL | PostgreSQL username (default `shopping_user`) |
 | `POSTGRES_PASSWORD` | Compose / PostgreSQL | PostgreSQL password |
-| `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded password embedded in `DATABASE_URL`; **required, not in `.env.example`** |
+| `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded form of `POSTGRES_PASSWORD`, embedded in `DATABASE_URL` |
 | `POSTGRES_DB` | Compose / PostgreSQL | Database name (default `shopping_assistant`) |
 | `PGADMIN_EMAIL` | Compose | pgAdmin login email |
 | `PGADMIN_PASSWORD` | Compose | pgAdmin login password |
@@ -591,10 +589,6 @@ data).
 
 **Dependencies changed but the container still runs old code**
 Rebuild: `docker compose up -d --build backend`.
-
-**Duplicate keys in `.env`**
-`.env.example` currently defines `ENVIRONMENT` and `OPENAI_API_KEY` twice. Remove
-the duplicates to avoid confusion (the last value wins).
 
 **pgAdmin cannot reach the database**
 From inside the Docker network, use host `postgres` and port `5432`. From your host
