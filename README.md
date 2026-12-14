@@ -1,121 +1,182 @@
-# AI Shopping Assistant
+<div align="center">
 
-An intelligent shopping assistant for the Moroccan market, built as a FastAPI
-backend with a PostgreSQL database. This README covers the backend and its
-infrastructure. The frontend (an Expo application under `frontend/`) is
-documented separately.
+<h1>AI Shopping Assistant</h1>
+
+<p>
+  <strong>Intelligent product discovery and price comparison for the Moroccan market.</strong><br>
+  A FastAPI backend with PostgreSQL, packaged for Docker Compose.
+</p>
+
+<p>
+  <img alt="Backend" src="https://img.shields.io/badge/Backend-REST_API-0F172A?style=flat-square">
+  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/Framework-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white">
+  <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white">
+  <img alt="Project status: early development" src="https://img.shields.io/badge/Status-Early_Development-F59E0B?style=flat-square">
+</p>
+
+<p>
+  The backend provides a REST API for a product catalogue, price history, shopping
+  sessions, wishlists, shipping profiles, search results and agent-run records.
+  The AI agent layer is scaffolded; authentication is not implemented yet.
+</p>
+
+</div>
 
 ---
 
-## Implementation status
+## 🧭 Navigation
 
-The backend is in early development (`0.1.0`). Everything below describes what
-exists in the repository today.
+[Overview](#overview) · [Features](#features) · [Architecture](#architecture) · [Installation](#installation) · [Local Development](#local-development) · [API Reference](#api-reference) · [Database](#database) · [Environment Variables](#environment-variables) · [Docker Commands](#docker-commands) · [Troubleshooting](#troubleshooting)
 
-| Area | Status |
-| --- | --- |
-| REST API for products, retailers, listings, users, shopping sessions, wishlist, shipping profiles, price history, search results and agent-run records | Implemented |
-| PostgreSQL schema and Alembic migrations | Implemented (one initial migration) |
-| Health check endpoint | Implemented |
-| Docker Compose stack (backend + PostgreSQL + optional pgAdmin) | Implemented |
-| Authentication and authorization | **Not implemented** — user registration is disabled |
-| AI agent execution (LangGraph / OpenAI) | **Scaffolded only** — dependencies and data models exist, but no agent logic is implemented |
-| Frontend | Exists under `frontend/`, documented later |
+<p align="center">
+  <a href="#installation">
+    <strong>🚀 Get Started — Backend Installation</strong>
+  </a>
+</p>
 
+---
+
+<a name="overview"></a>
+
+## 📌 Overview
+
+**AI Shopping Assistant** is a backend-first project for an intelligent shopping
+assistant aimed at the Moroccan market. It exposes a REST API for products,
+retailers, listings, price history, shopping sessions, wishlists, shipping
+profiles, search results and agent-run records, persisted in PostgreSQL.
+
+The product goal is AI-assisted product discovery and price comparison. Today the
+backend delivers the commerce data model and API; the OpenAI and LangGraph
+dependencies, configuration and agent-related tables exist, but **no agent logic is
+implemented yet**.
+
+This README documents the backend and its infrastructure. The repository also
+contains an Expo (React Native) frontend under [`frontend/`](frontend/); frontend
+documentation will be added later.
+
+<a name="features"></a>
+
+## ✨ Features
+
+### ✅ Implemented
+
+- REST API for products, retailers, listings, users, shopping sessions, wishlist,
+  shipping profiles, price history, search results and agent-run records.
+- Async persistence with SQLAlchemy 2, `asyncpg` and PostgreSQL 17.
+- Alembic migrations, including one initial migration that creates the full schema.
+- Health check at `GET /api/v1/health`.
+- Docker Compose stack for the backend and PostgreSQL, with an optional pgAdmin
+  service.
+- Auto-generated OpenAPI documentation at `/docs` and `/redoc`.
+
+### 🧭 Planned or not yet implemented
+
+- **Authentication and authorization** — user registration is disabled.
+- **AI agent execution** (LangGraph / OpenAI) — dependencies and data models only.
+- **Automated tests** — `pytest` and `pytest-asyncio` are installed, but the
+  repository has no test suite yet.
+- **Frontend documentation** — the Expo app exists; its docs are pending.
+
+> [!WARNING]
 > The API has no authentication yet. Do not expose it publicly in this state.
 
----
+<a name="architecture"></a>
 
-## Technology stack
-
-**Runtime**
-- Python 3.12
-- FastAPI + Uvicorn
-- SQLAlchemy 2 (async) with `asyncpg`
-- Alembic for database migrations
-- Pydantic Settings for configuration
-- OpenAI SDK and LangGraph (installed for planned agent features)
-
-**Database**
-- PostgreSQL 17
-
-**Tooling**
-- [uv](https://docs.astral.sh/uv/) for dependency management
-- Docker and Docker Compose
-- Ruff (linting), pytest and pytest-asyncio (dev dependencies)
-
-See [`backend/pyproject.toml`](backend/pyproject.toml) for exact dependency
-constraints.
-
----
-
-## Architecture
+## 🏗️ Architecture
 
 The backend follows a layered structure:
 
-```
-Request → API route → Service → Repository → SQLAlchemy model → PostgreSQL
+```text
+HTTP request
+    │
+    ▼
+API route          app/api/routes/     validate input, define the HTTP contract
+    │
+    ▼
+Service            app/services/      business logic
+    │
+    ▼
+Repository         app/repositories/  database access
+    │
+    ▼
+SQLAlchemy model   app/models/        ORM entities
+    │
+    ▼
+PostgreSQL
 ```
 
-- **Routes** (`app/api/routes/`) validate input and define the HTTP contract.
-- **Services** (`app/services/`) hold business logic.
-- **Repositories** (`app/repositories/`) contain database access.
+- **Routes** (`app/api/routes/`) register one router per resource in
+  [`app/main.py`](backend/app/main.py).
+- **Services** (`app/services/`) hold the business rules.
+- **Repositories** (`app/repositories/`) contain the queries.
 - **Models** (`app/models/`) are SQLAlchemy ORM entities.
 - **Schemas** (`app/schemas/`) are Pydantic request/response models.
-- **Core** (`app/core/`) holds configuration and domain exceptions.
+- **Core** (`app/core/`) holds settings and domain exceptions.
+- **DB** (`app/db/`) holds the async engine, session factory and declarative base.
 
 ### Repository structure
 
-```
+```text
 ai-shopping-assistant/
-├── compose.yaml              # Docker Compose stack (run from the repo root)
-├── .env.example              # Template for environment variables
+├── compose.yaml                 # Docker Compose stack
+├── .env.example                 # Environment variable template
 ├── README.md
 ├── backend/
 │   ├── Dockerfile
+│   ├── alembic.ini
 │   ├── pyproject.toml
 │   ├── uv.lock
-│   ├── .python-version
-│   ├── alembic.ini
+│   ├── .python-version          # Pinned to Python 3.12
 │   ├── app/
-│   │   ├── main.py           # FastAPI application and router registration
+│   │   ├── main.py             # FastAPI app and router registration
 │   │   ├── api/
 │   │   │   ├── dependencies.py
 │   │   │   ├── exception_handlers.py
-│   │   │   └── routes/       # One module per resource
-│   │   ├── core/            # Settings and exceptions
-│   │   ├── db/              # Engine, session factory, declarative base
-│   │   ├── models/          # SQLAlchemy models
-│   │   ├── repositories/    # Data access
-│   │   ├── schemas/         # Pydantic schemas
-│   │   ├── services/        # Business logic
-│   │   └── agents/          # Placeholder for agent logic (empty)
-│   └── migrations/
-│       ├── env.py
-│       └── versions/        # Alembic revisions
-└── frontend/                # Expo app (out of scope here)
+│   │   │   └── routes/         # One module per resource
+│   │   ├── agents/             # Placeholder (empty)
+│   │   ├── core/               # Settings and domain exceptions
+│   │   ├── db/                 # Engine, session factory, declarative base
+│   │   ├── integrations/       # Placeholder (empty)
+│   │   ├── models/             # SQLAlchemy models
+│   │   ├── repositories/       # Data access
+│   │   ├── schemas/            # Pydantic schemas
+│   │   └── services/           # Business logic
+│   ├── migrations/
+│   │   ├── env.py
+│   │   └── versions/           # Alembic revisions
+│   └── tests/                  # Empty (no test suite yet)
+└── frontend/                   # Expo app (documented later)
 ```
 
----
+### Technology stack
 
-## Prerequisites
+| Layer | Technology |
+| --- | --- |
+| Runtime | Python 3.12, FastAPI, Uvicorn |
+| Data | PostgreSQL 17, SQLAlchemy 2 (async), `asyncpg`, Alembic |
+| Configuration | Pydantic Settings |
+| AI (scaffolded) | OpenAI SDK, LangGraph |
+| Packaging | [uv](https://docs.astral.sh/uv/) (`uv.lock`) |
+| Containers | Docker, Docker Compose |
+| Quality | Ruff; pytest + pytest-asyncio (dev) |
 
-For the Docker workflow:
+Exact dependency constraints are in [`backend/pyproject.toml`](backend/pyproject.toml).
+
+<a name="installation"></a>
+
+## 🚀 Installation
+
+This is the fastest way to run the project: Docker Compose starts the backend and
+PostgreSQL together. Unless a step says otherwise, **all commands in this section run
+from the repository root** (the directory containing `compose.yaml`).
+
+### Prerequisites
+
 - [Git](https://git-scm.com/)
-- [Docker](https://docs.docker.com/get-docker/)
-- Docker Compose v2 (`docker compose`, bundled with modern Docker)
-
-For local development without Docker:
-- Python 3.12
-- [uv](https://docs.astral.sh/uv/getting-started/installation/)
-- A running PostgreSQL 17 instance
-
----
-
-## Installation with Docker
-
-All commands in this section run from the **repository root** (the directory
-containing `compose.yaml`).
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2
+  (`docker compose`)
 
 ### 1. Clone the repository
 
@@ -130,48 +191,66 @@ cd ai-shopping-assistant
 cp .env.example .env
 ```
 
-### 3. Configure environment variables
+`.env` is git-ignored. Never commit real credentials.
 
-Edit `.env`. At minimum, set a strong PostgreSQL password and its URL-encoded
-form:
+### 3. Configure the required variables
+
+Edit `.env`. A working Docker configuration looks like this:
 
 ```dotenv
+# Application
+APP_NAME="AI Shopping Assistant"
+APP_VERSION="0.1.0"
+ENVIRONMENT=development
+API_V1_PREFIX=/api/v1
+
+# PostgreSQL
 POSTGRES_USER=shopping_user
 POSTGRES_PASSWORD=change_me_to_a_strong_password
 POSTGRES_PASSWORD_URLENCODED=change_me_to_a_strong_password
 POSTGRES_DB=shopping_assistant
 
+# pgAdmin
 PGADMIN_EMAIL=admin@example.com
 PGADMIN_PASSWORD=change_me_to_a_strong_password
+
+# Reserved for the planned AI agent (unused by the current code)
+OPENAI_API_KEY=
 ```
 
-`POSTGRES_PASSWORD_URLENCODED` must be the URL-encoded version of
-`POSTGRES_PASSWORD`, because it is embedded in a `postgresql+asyncpg://` URL. If
-the password contains characters such as `@`, `:`, `/`, `#` or `%`, encode it
-(for example: `@` becomes `%40`). Plain alphanumeric passwords are identical in
-both variables.
+Notes:
 
-> **Note:** `POSTGRES_PASSWORD_URLENCODED` is required by `compose.yaml` but is
-> not listed in `.env.example`. Add it manually.
+- **`POSTGRES_PASSWORD_URLENCODED` is required by [`compose.yaml`](compose.yaml)**
+  but is **not** defined in [`.env.example`](.env.example) yet. Add it manually.
+- It must be the **URL-encoded** form of `POSTGRES_PASSWORD`, because Compose embeds
+  it in a `postgresql+asyncpg://` URL. Characters such as `@`, `:`, `/`, `#` and `%`
+  must be encoded (for example, `@` becomes `%40`). A plain alphanumeric password is
+  identical in both variables.
+- `.env.example` currently defines `ENVIRONMENT` and `OPENAI_API_KEY` twice. Remove
+  the duplicates; the last value wins.
+- `DATABASE_URL` can stay empty for this workflow: Compose builds it for the backend
+  container from the PostgreSQL variables.
 
-See the [environment variable reference](#environment-variables) for all
-variables.
-
-### 4. Start the backend and PostgreSQL
+### 4. Start the stack
 
 ```bash
 docker compose up -d --build
 ```
 
-This builds the backend image and starts:
-- `backend` on port `8000`
-- `postgres` on host port `5433` (container port `5432`)
+This starts:
 
-The backend waits until PostgreSQL is healthy before starting.
+| Service | Host address |
+| --- | --- |
+| `backend` | <http://localhost:8000> |
+| `postgres` | `localhost:5433` |
+| `pgadmin` (optional profile) | <http://localhost:5050> |
 
-### 5. Automatic database migrations
+The backend waits for PostgreSQL to become healthy before starting.
 
-The backend container runs Alembic before starting the API:
+### 5. Understand startup migrations
+
+In the Compose workflow, migrations run automatically. The `backend` service
+overrides the image command with:
 
 ```yaml
 command: >
@@ -179,22 +258,22 @@ command: >
          uvicorn app.main:app --host 0.0.0.0 --port 8000"
 ```
 
-On every container start, `alembic upgrade head` applies any pending migrations,
-then Uvicorn starts. You do not need to run migrations manually for a normal
-Docker start.
+Every container start applies pending migrations with `alembic upgrade head`, then
+starts Uvicorn. The image's own `CMD` is only Uvicorn, so this automation comes from
+Compose, not from the Dockerfile.
 
 ### 6. Verify the API
-
-- Base URL: <http://localhost:8000> (there is no route at `/` itself)
-- Health check: <http://localhost:8000/api/v1/health>
 
 ```bash
 curl http://localhost:8000/api/v1/health
 # {"status":"healthy","service":"AI Shopping Assistant API"}
 ```
 
+There is no route at `/` itself. Useful URLs:
+
 - Swagger UI: <http://localhost:8000/docs>
 - ReDoc: <http://localhost:8000/redoc>
+- OpenAPI schema: <http://localhost:8000/openapi.json>
 
 ### 7. Optional: start pgAdmin
 
@@ -204,113 +283,125 @@ pgAdmin runs under the `tools` Compose profile:
 docker compose --profile tools up -d pgadmin
 ```
 
-Open <http://localhost:5050> and log in with `PGADMIN_EMAIL` /
-`PGADMIN_PASSWORD`. To connect to the database from pgAdmin, use host
-`postgres`, port `5432`, and the credentials from your `.env` (pgAdmin runs in
-the same Docker network as PostgreSQL).
+Open <http://localhost:5050> and log in with `PGADMIN_EMAIL` / `PGADMIN_PASSWORD`.
+To connect to the database from pgAdmin, use host `postgres` and port `5432` (it
+shares the Docker network with PostgreSQL).
 
----
+<a name="local-development"></a>
 
-## Local development without Docker
+## 💻 Local Development
 
-These commands run from the **`backend/`** directory.
+For running the API without Docker. These commands run from the **`backend/`**
+directory.
 
 ```bash
 cd backend
 ```
 
-### 1. Install Python 3.12 and uv
+### Prerequisites
 
-Install Python 3.12 (the version pinned in `.python-version`), then install uv:
+- Python 3.12 (pinned in `backend/.python-version`)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- A reachable PostgreSQL 17 instance
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-### 2. Synchronize dependencies
+### 1. Install dependencies
 
 ```bash
 uv sync
 ```
 
-This creates `.venv/` and installs runtime and dev dependencies from
-`pyproject.toml` / `uv.lock`.
+This creates `.venv/` and installs runtime and dev dependencies from `pyproject.toml`
+/ `uv.lock`.
 
-### 3. Configure the environment
+### 2. Create the backend environment file
 
-The settings object reads `.env` from the **current working directory**, so when
-running from `backend/`, create `backend/.env`:
+Pydantic Settings reads `.env` from the **current working directory**. When you run
+Uvicorn from `backend/`, it reads `backend/.env`:
 
 ```bash
 cp ../.env.example .env
 ```
 
-Set `DATABASE_URL` to point at your local PostgreSQL. If PostgreSQL is running
-via the root `compose.yaml`, it is exposed on the host at port `5433`:
+Then set `DATABASE_URL`. If PostgreSQL is running from the root `compose.yaml`, it is
+reachable on host port `5433`:
 
 ```dotenv
 DATABASE_URL=postgresql+asyncpg://shopping_user:change_me_to_a_strong_password@localhost:5433/shopping_assistant
 ```
 
-If you use a URL-unsafe password here, URL-encode it in `DATABASE_URL` as well.
+URL-encode special characters in the password inside this URL (for example, `@`
+becomes `%40`).
 
-### 4. Apply migrations
+### 3. Apply migrations
 
 ```bash
 uv run alembic upgrade head
 ```
 
-### 5. Run the API
+### 4. Run the API
 
 ```bash
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The API is available at <http://localhost:8000>, with docs at `/docs`.
+The API is then available at <http://localhost:8000>, with docs at `/docs`.
 
-### 6. Lint
+### 5. Lint
 
 ```bash
 uv run ruff check .
 ```
 
-> Test tooling (`pytest`, `pytest-asyncio`) is installed as a dev dependency, but
-> the repository does not contain a test suite yet.
+### 6. Tests
 
----
+`pytest` and `pytest-asyncio` are installed as dev dependencies, but there is no test
+suite in the repository yet.
 
-## API
+<a name="api-reference"></a>
 
-All routes are prefixed with `/api/v1`. Interactive documentation is generated
-from the running application:
-[Swagger UI](http://localhost:8000/docs) · [ReDoc](http://localhost:8000/redoc) ·
-[OpenAPI schema](http://localhost:8000/openapi.json).
+## 📡 API Reference
 
-| Resource | Method and path | Notes |
+All routes are prefixed with `/api/v1` (the `API_V1_PREFIX` setting). Paths in the
+tables below are relative to that prefix. Interactive documentation is generated by
+the running application: [Swagger UI](http://localhost:8000/docs) ·
+[ReDoc](http://localhost:8000/redoc) · [OpenAPI schema](http://localhost:8000/openapi.json).
+
+- All path parameters (such as `{product_id}`) are **UUIDs**.
+- List endpoints accept `skip` (default `0`) and `limit` (default `20`, max `100`)
+  where noted.
+- Request and response bodies are defined in [`backend/app/schemas/`](backend/app/schemas/)
+  and shown in Swagger UI.
+- There is **no authentication** on any endpoint yet.
+
+| Resource | Endpoints | Notes |
 | --- | --- | --- |
-| Health | `GET /health` | Returns service status |
-| Products | `POST /products/` · `GET /products/` · `GET /products/{product_id}` · `PATCH /products/{product_id}` · `DELETE /products/{product_id}` | |
-| Retailers | `POST /retailers/` · `GET /retailers/` · `GET /retailers/{retailer_id}` · `PATCH /retailers/{retailer_id}` · `DELETE /retailers/{retailer_id}` | |
-| Listings | `POST /listings/` · `GET /listings/` · `GET /listings/search?q=` · `GET /listings/product/{product_id}` · `GET /listings/{listing_id}` · `PATCH /listings/{listing_id}` · `DELETE /listings/{listing_id}` | List endpoints support `skip` / `limit` |
-| Users | `POST /users/` · `GET /users/{user_id}` · `PATCH /users/{user_id}` · `DELETE /users/{user_id}` | `POST` is not enabled yet (registration is disabled) |
-| Shopping sessions | `POST /shopping-sessions/` · `GET /shopping-sessions/` · `GET /shopping-sessions/{session_id}` · `PATCH /shopping-sessions/{session_id}/status` · `DELETE /shopping-sessions/{session_id}` | Requires a `user_id` query parameter |
-| Wishlist | `GET /wishlist/` · `POST /wishlist/` · `DELETE /wishlist/{item_id}` | Requires a `user_id` query parameter |
-| Shipping profiles | `GET /shipping-profiles/` · `GET /shipping-profiles/default` · `POST /shipping-profiles/` · `PATCH /shipping-profiles/{profile_id}` · `PATCH /shipping-profiles/{profile_id}/default` · `DELETE /shipping-profiles/{profile_id}` | Requires a `user_id` query parameter |
-| Price history | `POST /price-history/` · `GET /price-history/listing/{listing_id}` · `GET /price-history/{history_id}` · `DELETE /price-history/{history_id}` | |
-| Search results | `POST /search-results/` · `GET /search-results/session/{session_id}` · `GET /search-results/{result_id}` · `DELETE /search-results/{result_id}` | |
-| Agent runs | `POST /agent-runs/` · `GET /agent-runs/session/{session_id}` · `GET /agent-runs/{run_id}` · `PATCH /agent-runs/{run_id}/execution` · `DELETE /agent-runs/{run_id}` | Stores run records; agent execution itself is not implemented |
+| Health | `GET /health` | Returns `{"status":"healthy","service":"AI Shopping Assistant API"}` |
+| Products | `POST /products/`<br>`GET /products/`<br>`GET /products/{product_id}`<br>`PATCH /products/{product_id}`<br>`DELETE /products/{product_id}` | List supports `skip` / `limit` |
+| Retailers | `POST /retailers/`<br>`GET /retailers/`<br>`GET /retailers/{retailer_id}`<br>`PATCH /retailers/{retailer_id}`<br>`DELETE /retailers/{retailer_id}` | List supports `skip` / `limit` |
+| Listings | `POST /listings/`<br>`GET /listings/`<br>`GET /listings/search?q=`<br>`GET /listings/product/{product_id}`<br>`GET /listings/{listing_id}`<br>`PATCH /listings/{listing_id}`<br>`DELETE /listings/{listing_id}` | List supports `skip` / `limit`; search requires `q` and accepts `limit` |
+| Users | `POST /users/`<br>`GET /users/{user_id}`<br>`PATCH /users/{user_id}`<br>`DELETE /users/{user_id}` | `POST` is registered but raises `NotImplementedError` (registration disabled) |
+| Shopping sessions | `POST /shopping-sessions/`<br>`GET /shopping-sessions/`<br>`GET /shopping-sessions/{session_id}`<br>`PATCH /shopping-sessions/{session_id}/status`<br>`DELETE /shopping-sessions/{session_id}` | `user_id` query parameter required; list also supports `skip` / `limit`; status update requires `new_status` |
+| Wishlist | `GET /wishlist/`<br>`POST /wishlist/`<br>`DELETE /wishlist/{item_id}` | `user_id` query parameter required |
+| Shipping profiles | `GET /shipping-profiles/`<br>`GET /shipping-profiles/default`<br>`POST /shipping-profiles/`<br>`PATCH /shipping-profiles/{profile_id}`<br>`PATCH /shipping-profiles/{profile_id}/default`<br>`DELETE /shipping-profiles/{profile_id}` | `user_id` query parameter required |
+| Price history | `POST /price-history/`<br>`GET /price-history/listing/{listing_id}`<br>`GET /price-history/{history_id}`<br>`DELETE /price-history/{history_id}` | |
+| Search results | `POST /search-results/`<br>`GET /search-results/session/{session_id}`<br>`GET /search-results/{result_id}`<br>`DELETE /search-results/{result_id}` | |
+| Agent runs | `POST /agent-runs/`<br>`GET /agent-runs/session/{session_id}`<br>`GET /agent-runs/{run_id}`<br>`PATCH /agent-runs/{run_id}/execution`<br>`DELETE /agent-runs/{run_id}` | Stores run records; agent execution itself is not implemented |
 
-Path parameters (such as `{product_id}`) are UUIDs. There is no authentication
-on any endpoint yet.
+Example:
 
----
+```bash
+curl http://localhost:8000/api/v1/health
+```
 
-## Database
+<a name="database"></a>
 
-- Engine: PostgreSQL 17, accessed asynchronously with SQLAlchemy and `asyncpg`.
-- Schema management: Alembic, configured in `backend/alembic.ini`; the URL is
-  taken from `DATABASE_URL` in `backend/migrations/env.py`.
-- Tables created by the initial migration: `users`, `retailers`, `products`,
+## 🗄️ Database
+
+- **Engine:** PostgreSQL 17, accessed asynchronously with SQLAlchemy 2 and `asyncpg`.
+- **Schema management:** Alembic, configured in
+  [`backend/alembic.ini`](backend/alembic.ini). The URL comes from `DATABASE_URL`
+  in [`backend/migrations/env.py`](backend/migrations/env.py).
+- **Tables created by the initial migration:** `users`, `retailers`, `products`,
   `product_listings`, `price_history`, `shopping_sessions`, `search_results`,
   `wishlist_items`, `shipping_profiles`, `agent_runs`.
 
@@ -322,68 +413,106 @@ on any endpoint yet.
 | Backend | `backend:8000` | `localhost:8000` |
 | pgAdmin | `pgadmin:80` | `localhost:5050` |
 
-The backend container connects to `postgres:5432`, **not** `localhost:5432`.
-Inside a container, `localhost` refers to that same container, where no
-database is running. `postgres` is the Compose service name, resolved by Docker's
-internal DNS on the shared `shopping-network`. `localhost:5433` is only for
-clients running on your host machine.
+### Docker networking and PostgreSQL connectivity
+
+The backend container connects to `postgres:5432`, **not** `localhost:5432`. Inside
+a container, `localhost` refers to that same container, where no database runs.
+`postgres` is the Compose service name, resolved by Docker's internal DNS on the
+shared `shopping-network`. `localhost:5433` is only for clients running on your host
+machine (for example, a locally started Uvicorn or `psql`).
 
 ### Common Alembic commands
 
-Run from `backend/` (local) or through the container:
+Through Docker (run from the repository root):
 
 ```bash
-# Docker
 docker compose exec backend alembic current
 docker compose exec backend alembic upgrade head
-docker compose exec backend alembic revision --autogenerate -m "describe change"
-
-# Local
-uv run alembic current
-uv run alembic upgrade head
+docker compose exec backend alembic history
 ```
 
+Locally (run from `backend/`):
+
+```bash
+uv run alembic current
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "describe change"
+```
+
+> Run `revision --autogenerate` locally, not in the container: the backend service has
+> no bind mount, so a revision generated inside the container would be lost when the
+> container is recreated.
+
 ### Connecting directly to PostgreSQL
+
+From the repository root:
 
 ```bash
 docker compose exec postgres psql -U shopping_user -d shopping_assistant
 ```
 
----
+### Data persistence
 
-## Environment variables
+PostgreSQL data lives in the named Docker volume `postgres_data`; pgAdmin data lives
+in `pgadmin_data`. With the Compose project name `ai-shopping-assistant`, the actual
+volume names are `ai-shopping-assistant_postgres_data` and
+`ai-shopping-assistant_pgadmin_data`. They survive container restarts and
+`docker compose down`.
 
-Based on [`.env.example`](.env.example). Values are read by the Docker Compose
-stack and by the backend's Pydantic settings.
+```bash
+# List the project's volumes
+docker volume ls | grep ai-shopping-assistant
 
-| Variable | Purpose |
-| --- | --- |
-| `APP_NAME` | Application title shown in the API docs |
-| `APP_VERSION` | Application version |
-| `ENVIRONMENT` | Environment name (`development` enables SQL echo logging) |
-| `API_V1_PREFIX` | Base path for API routes (default `/api/v1`) |
-| `OPENAI_API_KEY` | OpenAI key, reserved for agent features (not used by current code) |
-| `DATABASE_URL` | SQLAlchemy async database URL. Set for local development; Docker Compose builds it from the PostgreSQL variables |
-| `POSTGRES_USER` | PostgreSQL username |
-| `POSTGRES_PASSWORD` | PostgreSQL password |
-| `POSTGRES_PASSWORD_URLENCODED` | URL-encoded form of the password, used in `DATABASE_URL` by `compose.yaml` (not present in `.env.example`) |
-| `POSTGRES_DB` | PostgreSQL database name |
-| `PGADMIN_EMAIL` | pgAdmin login email |
-| `PGADMIN_PASSWORD` | pgAdmin login password |
+# Inspect the database volume
+docker volume inspect ai-shopping-assistant_postgres_data
+```
 
-`DATABASE_URL` is required by the backend settings; Docker Compose supplies it
-to the backend container automatically.
+> [!WARNING]
+> `docker compose down -v` deletes these volumes and all database data.
 
-> `.env` is git-ignored. Never commit real credentials.
+<a name="environment-variables"></a>
 
----
+## 🔐 Environment Variables
 
-## Useful Docker commands
+The Docker Compose stack and the backend's Pydantic settings read these variables.
+Values are documented in [`.env.example`](.env.example), which is the template for
+your local `.env`.
+
+| Variable | Read by | Purpose |
+| --- | --- | --- |
+| `APP_NAME` | Backend | Application title shown in the API docs |
+| `APP_VERSION` | Backend | Application version |
+| `ENVIRONMENT` | Backend | Environment name; `development` enables SQL echo logging |
+| `API_V1_PREFIX` | Backend | Base path for API routes (default `/api/v1`) |
+| `OPENAI_API_KEY` | Reserved | OpenAI key for planned agent features; unused by current code |
+| `DATABASE_URL` | Backend | SQLAlchemy async database URL. **Required** (no default). Compose builds it for the container; set it for local development |
+| `POSTGRES_USER` | Compose / PostgreSQL | PostgreSQL username (default `shopping_user`) |
+| `POSTGRES_PASSWORD` | Compose / PostgreSQL | PostgreSQL password |
+| `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded password embedded in `DATABASE_URL`; **required, not in `.env.example`** |
+| `POSTGRES_DB` | Compose / PostgreSQL | Database name (default `shopping_assistant`) |
+| `PGADMIN_EMAIL` | Compose | pgAdmin login email |
+| `PGADMIN_PASSWORD` | Compose | pgAdmin login password |
+
+Important details:
+
+- `DATABASE_URL` has no default in `Settings`
+  ([`backend/app/core/config.py`](backend/app/core/config.py)); the app fails to start
+  without it.
+- `POSTGRES_PASSWORD_URLENCODED` must match the URL-encoded form of
+  `POSTGRES_PASSWORD`.
+- Compose interpolates the whole file before applying profiles, so `PGADMIN_EMAIL`
+  and `PGADMIN_PASSWORD` are required by any `docker compose` command, even when
+  pgAdmin is not started.
+- `.env` is git-ignored. Never commit real credentials.
+
+<a name="docker-commands"></a>
+
+## 🐳 Docker Commands
 
 Run from the repository root.
 
 ```bash
-# Build and start everything in the background
+# Build and start the backend and PostgreSQL in the background
 docker compose up -d --build
 
 # Show container status
@@ -398,80 +527,78 @@ docker compose logs -f
 # Restart the backend
 docker compose restart backend
 
-# Rebuild the backend image after code or dependency changes
+# Rebuild the backend after code or dependency changes
 docker compose up -d --build backend
 
 # Open a shell in the backend container
 docker compose exec backend sh
 
-# Run a command in the backend container (e.g. Alembic)
+# Run Alembic inside the backend container
 docker compose exec backend alembic current
 
 # Start pgAdmin as well
 docker compose --profile tools up -d pgadmin
 
-# Stop containers (data is preserved)
+# Stop containers (database volume is preserved)
 docker compose down
 
-# Stop containers and DELETE the database volume
+# Stop containers and DELETE the database volumes
 docker compose down -v
 ```
 
----
+<a name="troubleshooting"></a>
 
-## Data persistence
-
-PostgreSQL data lives in the named Docker volume `postgres_data`; pgAdmin data
-lives in `pgadmin_data`. They survive container restarts and
-`docker compose down`.
-
-```bash
-# List volumes
-docker volume ls | grep ai-shopping-assistant
-
-# Inspect the database volume
-docker volume inspect ai-shopping-assistant_postgres_data
-```
-
-⚠️ `docker compose down -v` deletes these volumes and all database data.
-
----
-
-## Troubleshooting
+## 🩺 Troubleshooting
 
 **`Set POSTGRES_PASSWORD_URLENCODED in root .env`**
-`compose.yaml` requires this variable. Add it to `.env` as the URL-encoded form
-of `POSTGRES_PASSWORD`.
+Add `POSTGRES_PASSWORD_URLENCODED` to `.env` as the URL-encoded form of
+`POSTGRES_PASSWORD` (for example, `p@ss` becomes `p%40ss`).
 
 **`Set POSTGRES_PASSWORD in root .env`**
 Copy `.env.example` to `.env` and set a password.
 
+**`Set PGADMIN_EMAIL` / `Set PGADMIN_PASSWORD`**
+Compose requires both variables for every command, even if you never start pgAdmin.
+Add them to `.env`.
+
 **Backend exits with a database connection error**
-- Ensure `postgres` is healthy: `docker compose ps`.
-- Inside Docker the host must be `postgres`, port `5432` — not `localhost`.
-- Check that `POSTGRES_PASSWORD_URLENCODED` matches `POSTGRES_PASSWORD`.
+- Check that PostgreSQL is healthy: `docker compose ps`.
+- Inside Docker the host must be `postgres` and the port `5432` — not
+  `localhost`.
+- Make sure `POSTGRES_PASSWORD_URLENCODED` matches `POSTGRES_PASSWORD`.
 - Read the logs: `docker compose logs backend`.
 
 **`DATABASE_URL` validation error when running locally**
-Create `backend/.env` (settings read `.env` from the working directory) and set
-`DATABASE_URL`, or export it in your shell before starting Uvicorn.
+Pydantic Settings reads `.env` from the current working directory. Create
+`backend/.env` with `DATABASE_URL` set, or export it in your shell before starting
+Uvicorn.
 
 **Port already in use (`8000`, `5433` or `5050`)**
-Stop the conflicting service or change the host-side port mapping in
-`compose.yaml`.
+Stop the conflicting service, or change the host-side port in `compose.yaml`.
+Also make sure the Docker backend is stopped before starting a local Uvicorn on
+port `8000`.
 
 **Migration errors after changing the schema**
-Inspect state with `docker compose exec backend alembic current`. If the local
-volume holds an incompatible schema during early development, you can reset it
-with `docker compose down -v` followed by `docker compose up -d --build`
-(destroys data).
+Inspect the current state:
+
+```bash
+docker compose exec backend alembic current
+```
+
+During early development, an incompatible local volume can be reset with
+`docker compose down -v` followed by `docker compose up -d --build` (this destroys
+data).
 
 **Dependencies changed but the container still runs old code**
 Rebuild: `docker compose up -d --build backend`.
 
 **Duplicate keys in `.env`**
-`.env.example` currently defines `ENVIRONMENT` and `OPENAI_API_KEY` twice.
-Remove the duplicates to avoid confusion (the last value wins).
+`.env.example` currently defines `ENVIRONMENT` and `OPENAI_API_KEY` twice. Remove
+the duplicates to avoid confusion (the last value wins).
+
+**pgAdmin cannot reach the database**
+From inside the Docker network, use host `postgres` and port `5432`. From your host
+machine, use `localhost:5433`.
 
 ---
 
