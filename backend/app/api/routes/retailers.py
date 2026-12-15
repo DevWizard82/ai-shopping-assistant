@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db
+from app.api.dependencies import CacheDep, get_db
 from app.schemas.retailer import RetailerCreate, RetailerRead, RetailerUpdate
 from app.services import RetailerService
 
@@ -13,8 +13,9 @@ router = APIRouter()
 
 def get_retailer_service(
     session: Annotated[AsyncSession, Depends(get_db)],
+    cache: CacheDep,
 ) -> RetailerService:
-    return RetailerService(session)
+    return RetailerService(session, cache)
 
 
 @router.post(

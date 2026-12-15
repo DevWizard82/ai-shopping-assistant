@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db
+from app.api.dependencies import CacheDep, get_db
 from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
 from app.services import ListingService
 
@@ -13,8 +13,9 @@ router = APIRouter()
 
 def get_listing_service(
     session: Annotated[AsyncSession, Depends(get_db)],
+    cache: CacheDep,
 ) -> ListingService:
-    return ListingService(session)
+    return ListingService(session, cache)
 
 
 @router.post(

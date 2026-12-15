@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.cache.service import NullCache
 from app.db.session import get_db
 from app.main import app
 
@@ -47,8 +48,7 @@ def _require_test_database_url(mark_expression: str) -> URL:
 
     if url.get_backend_name() != "postgresql":
         pytest.fail(
-            f"{TEST_DATABASE_URL_ENV} must be a PostgreSQL URL, "
-            f"got {url.drivername!r}."
+            f"{TEST_DATABASE_URL_ENV} must be a PostgreSQL URL, got {url.drivername!r}."
         )
 
     if not (url.database or "").endswith(_TEST_DATABASE_SUFFIX):
@@ -123,14 +123,18 @@ async def engine(migrated_database: URL):
 async def _truncate_application_tables(engine) -> None:
     async with engine.begin() as connection:
         table_names = (
-            await connection.execute(
-                text(
-                    "SELECT tablename FROM pg_tables "
-                    "WHERE schemaname = 'public' "
-                    "AND tablename <> 'alembic_version'"
+            (
+                await connection.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = 'public' "
+                        "AND tablename <> 'alembic_version'"
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         if table_names:
             identifiers = ", ".join(f'"{name}"' for name in table_names)
@@ -179,6 +183,8 @@ async def client(
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    # ASGITransport does not run the lifespan, so provide the cache it would set.
+    app.state.cache = NullCache()
 
     transport = ASGITransport(app=app)
 

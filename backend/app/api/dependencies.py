@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cache.service import CacheService
 from app.core.exceptions import UnauthorizedError
 from app.core.security import decode_access_token
 from app.db.session import get_db
@@ -34,4 +35,18 @@ async def get_current_user(
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
-__all__ = ["CurrentUser", "bearer_scheme", "get_current_user", "get_db"]
+
+async def get_cache(request: Request) -> CacheService:
+    return request.app.state.cache
+
+
+CacheDep = Annotated[CacheService, Depends(get_cache)]
+
+__all__ = [
+    "CacheDep",
+    "CurrentUser",
+    "bearer_scheme",
+    "get_cache",
+    "get_current_user",
+    "get_db",
+]

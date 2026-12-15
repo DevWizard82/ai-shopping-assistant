@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from app.cache.service import NullCache
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
@@ -69,6 +70,8 @@ async def client(
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    # ASGITransport does not run the lifespan, so provide the cache it would set.
+    app.state.cache = NullCache()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(

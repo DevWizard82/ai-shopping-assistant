@@ -46,7 +46,8 @@
 **AI Shopping Assistant** is a backend-first project for an intelligent shopping
 assistant aimed at the Moroccan market. It exposes a REST API for products,
 retailers, listings, price history, shopping sessions, wishlists, shipping
-profiles, search results and agent-run records, persisted in PostgreSQL.
+profiles, search results and agent-run records, persisted in PostgreSQL. An
+optional Redis cache sits in front of the read-heavy catalogue endpoints.
 
 The product goal is AI-assisted product discovery and price comparison. Today the
 backend delivers the commerce data model and API; the OpenAI and LangGraph
@@ -68,14 +69,17 @@ documentation will be added later.
 - Argon2id password hashing, JWT access tokens and per-user ownership checks on
   user-owned resources.
 - Async persistence with SQLAlchemy 2, `asyncpg` and PostgreSQL 17.
+- Optional Redis read-through caching for product, listing and retailer reads,
+  with a no-op fallback when Redis is unavailable.
 - Alembic migrations, including the initial schema migration.
 - Health check at `GET /api/v1/health`.
-- Docker Compose stack for the backend and PostgreSQL, with an optional pgAdmin
-  service.
+- Docker Compose stack for the backend, PostgreSQL and Redis, with an optional
+  pgAdmin service.
 - Auto-generated OpenAPI documentation at `/docs` and `/redoc`.
-- Automated tests in two layers: fast unit/API tests on in-memory SQLite and
+- Automated tests in three layers: fast unit/API tests on in-memory SQLite,
   PostgreSQL integration tests for migrations, constraints, persistence and
-  query-layer ownership (`uv run pytest`).
+  query-layer ownership, and live Redis + PostgreSQL cache integration tests
+  (`uv run pytest`).
 
 ### 🧭 Planned or not yet implemented
 
@@ -118,6 +122,8 @@ PostgreSQL
 - **Routes** (`app/api/routes/`) register one router per resource in
   [`app/main.py`](backend/app/main.py).
 - **Services** (`app/services/`) hold the business rules.
+- **Cache** (`app/cache/`) provides the optional Redis cache: the `CacheService`
+  protocol, `RedisCache`, `NullCache`, key builders and TTL constants.
 - **Repositories** (`app/repositories/`) contain the queries.
 - **Models** (`app/models/`) are SQLAlchemy ORM entities.
 - **Schemas** (`app/schemas/`) are Pydantic request/response models.
@@ -144,6 +150,7 @@ ai-shopping-assistant/
 │   │   │   ├── exception_handlers.py
 │   │   │   └── routes/         # One module per resource
 │   │   ├── agents/             # Placeholder (empty)
+│   │   ├── cache/              # CacheService, RedisCache, NullCache, keys
 │   │   ├── core/               # Settings and domain exceptions
 │   │   ├── db/                 # Engine, session factory, declarative base
 │   │   ├── integrations/       # Placeholder (empty)
@@ -154,7 +161,7 @@ ai-shopping-assistant/
 │   ├── migrations/
 │   │   ├── env.py
 │   │   └── versions/           # Alembic revisions
-│   └── tests/                  # pytest suite; integration/ targets PostgreSQL
+│   └── tests/                  # pytest suite; integration/ targets PostgreSQL + Redis
 └── frontend/                   # Expo app (documented later)
 ```
 
@@ -164,6 +171,7 @@ ai-shopping-assistant/
 | --- | --- |
 | Runtime | Python 3.12, FastAPI, Uvicorn |
 | Data | PostgreSQL 17, SQLAlchemy 2 (async), `asyncpg`, Alembic |
+| Cache | Redis 7 (optional), redis-py asyncio (`redis.asyncio`) |
 | Configuration | Pydantic Settings |
 | AI (scaffolded) | OpenAI SDK, LangGraph |
 | Packaging | [uv](https://docs.astral.sh/uv/) (`uv.lock`) |
@@ -172,13 +180,72 @@ ai-shopping-assistant/
 
 Exact dependency constraints are in [`backend/pyproject.toml`](backend/pyproject.toml).
 
+### Redis caching
+
+Redis is an optional cache in front of PostgreSQL; it is never the source of
+truth. Product, listing and retailer reads go through a service-layer
+read-through cache:
+
+- The `CacheService` protocol
+  ([`backend/app/cache/service.py`](backend/app/cache/service.py)) defines
+  `get`, `set(ttl=...)`, `delete` and `delete_prefix`.
+- `RedisCache` serializes values as JSON and namespaces every key under
+  `CACHE_KEY_PREFIX` (default `aisa`) plus a schema version (`v1`).
+- `NullCache` implements the same interface as a no-op and is used when Redis is
+  disabled, unconfigured or unreachable.
+- Services convert ORM rows to Pydantic read schemas, store
+  `model_dump(mode="json")` and rebuild them with `model_validate` on a hit. ORM
+  instances are never cached.
+- Keys include every parameter that changes the result: paging, `active_only`,
+  the normalized and hashed search query, the limit, and product or listing ids.
+- Entries expire through TTLs; the per-resource values live in
+  [`backend/app/cache/keys.py`](backend/app/cache/keys.py).
+
+| Resource | Operation | TTL |
+| --- | --- | --- |
+| Product | List | 60 seconds |
+| Product | Individual item | 300 seconds |
+| Listing | List | 60 seconds |
+| Listing | Search | 60 seconds |
+| Listing | By product | 60 seconds |
+| Listing | Individual item | 120 seconds |
+| Retailer | List | 300 seconds |
+
+Writes invalidate the cache only after the database transaction commits:
+
+- **Product** create/update/delete: product lists; update and delete also the
+  product item.
+- **Listing** create/update/delete: listing lists and searches, plus the
+  affected product-listing entries; update and delete also the listing item.
+  An update invalidates both the previous and the new product id.
+- **Retailer** create/update/delete: retailer lists.
+
+Prefix invalidation uses `SCAN` with batched `UNLINK`, never `KEYS`. Invalidation
+happens only after a successful commit, and Redis errors are swallowed: a cache
+failure never turns a committed write into an API error.
+
+The Compose `redis` service runs `redis:7.4-alpine` with a `redis-cli ping`
+health check, a 256 MB Redis `maxmemory` cap and the `allkeys-lru` eviction
+policy. It has no volume, so cached data is disposable.
+
+**Consistency model.** PostgreSQL is authoritative and Redis is disposable and
+non-persistent. The cache is eventually consistent, not strongly consistent:
+
+- A process crash between commit and invalidation can leave stale entries until
+  their TTL expires.
+- A concurrent reader that missed before a write can repopulate stale data after
+  the invalidation, also until TTL expiry.
+- There is no transactional outbox, generation counter, distributed lock or
+  single-flight protection. This TTL-bounded trade-off is accepted at the
+  current project scale.
+
 <a name="installation"></a>
 
 ## 🚀 Installation
 
-This is the fastest way to run the project: Docker Compose starts the backend and
-PostgreSQL together. Unless a step says otherwise, **all commands in this section run
-from the repository root** (the directory containing `compose.yaml`).
+This is the fastest way to run the project: Docker Compose starts the backend,
+PostgreSQL and Redis together. Unless a step says otherwise, **all commands in this
+section run from the repository root** (the directory containing `compose.yaml`).
 
 ### Prerequisites
 
@@ -222,6 +289,12 @@ POSTGRES_DB=shopping_assistant
 PGADMIN_EMAIL=admin@example.com
 PGADMIN_PASSWORD=change_me_to_a_strong_password
 
+# Optional Redis cache (Compose injects redis://redis:6379/0 into the backend)
+REDIS_URL=
+CACHE_ENABLED=true
+CACHE_KEY_PREFIX=aisa
+CACHE_DEFAULT_TTL_SECONDS=300
+
 # Reserved for the planned AI agent (unused by the current code)
 OPENAI_API_KEY=
 ```
@@ -236,6 +309,9 @@ Notes:
   identical in both variables.
 - `DATABASE_URL` can stay empty for this workflow: Compose builds it for the backend
   container from the PostgreSQL variables.
+- `REDIS_URL` can also stay empty here: Compose passes
+  `redis://redis:6379/0` to the backend container. Set it only when running the
+  backend outside Docker (`redis://localhost:6379/0`).
 
 ### 4. Start the stack
 
@@ -249,9 +325,11 @@ This starts:
 | --- | --- |
 | `backend` | <http://localhost:8000> |
 | `postgres` | `localhost:5433` |
+| `redis` | `127.0.0.1:6379` |
 | `pgadmin` (optional profile) | <http://localhost:5050> |
 
-The backend waits for PostgreSQL to become healthy before starting.
+The backend waits for PostgreSQL to become healthy before starting. It does
+**not** wait for Redis: if Redis is down, the backend starts with the no-op cache.
 
 ### 5. Understand startup migrations
 
@@ -309,6 +387,7 @@ cd backend
 - Python 3.12 (pinned in `backend/.python-version`)
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - A reachable PostgreSQL 17 instance
+- Redis (optional; only needed to exercise caching locally)
 
 ### 1. Install dependencies
 
@@ -338,6 +417,14 @@ DATABASE_URL=postgresql+asyncpg://shopping_user:change_me_to_a_strong_password@l
 URL-encode special characters in the password inside this URL (for example, `@`
 becomes `%40`).
 
+To exercise caching against the Redis started by Compose, also set:
+
+```dotenv
+REDIS_URL=redis://localhost:6379/0
+```
+
+Without `REDIS_URL` the API runs normally with the no-op cache.
+
 ### 3. Apply migrations
 
 ```bash
@@ -360,19 +447,20 @@ uv run ruff check .
 
 ### 6. Tests
 
-The backend has two test layers, both driven by pytest and pytest-asyncio:
+The backend has three test layers, all driven by pytest and pytest-asyncio:
 
 | Layer | Markers | Database | What it verifies |
 | --- | --- | --- | --- |
-| Fast unit/API | none | in-memory SQLite, recreated per test | routing, validation, registration/login, JWT edge cases, password hashing, cross-user authorization |
+| Fast unit/API | none | in-memory SQLite, recreated per test | routing, validation, registration/login, JWT edge cases, password hashing, cross-user authorization, cache keys/service/lifecycle/dependency behavior |
 | PostgreSQL integration | `integration`, `postgres` | dedicated PostgreSQL test database | real migrations, constraints, foreign-key actions, persistence, query/session lifecycle |
+| Live Redis + PostgreSQL | `integration` | dedicated PostgreSQL test database + real Redis | cache hits/misses, TTLs, namespace isolation, post-commit invalidation, Redis-failure fallback |
 
 The fast suite overrides the FastAPI database dependency with an isolated
 in-memory SQLite database. It never touches your development or production data.
 SQLite does not enforce foreign keys by default, so constraint and relationship
 behaviour is covered by the PostgreSQL layer instead.
 
-#### PostgreSQL test database
+#### PostgreSQL and Redis test services
 
 Integration tests need a **dedicated** PostgreSQL database. They never use the
 development database: the test configuration refuses any URL whose database name
@@ -380,7 +468,7 @@ does not end in `_test`, and skips (or fails, if `-m integration` was requested)
 when `TEST_DATABASE_URL` is not set. It never falls back to SQLite.
 
 Create the database once on the existing PostgreSQL server (this does not touch
-the development database or its Docker volume):
+the development database or its Docker volume; skip it if it already exists):
 
 ```bash
 docker exec ai-shopping-assistant-postgres-1 \
@@ -393,6 +481,26 @@ special characters URL-encoded):
 ```bash
 export TEST_DATABASE_URL="postgresql+asyncpg://shopping_user:<password>@localhost:5433/shopping_assistant_test"
 ```
+
+Or derive it from your existing `.env` without printing the password (run from the
+repository root; if `DATABASE_URL` has query parameters, set the URL explicitly):
+
+```bash
+set -a; . ./.env; set +a
+export TEST_DATABASE_URL="${DATABASE_URL%/*}/shopping_assistant_test"
+```
+
+The live cache tests also need Redis. Start it from the repository root and point
+`TEST_REDIS_URL` at it:
+
+```bash
+# repository root
+docker compose up -d redis
+export TEST_REDIS_URL="redis://localhost:6379/0"
+```
+
+Without `TEST_REDIS_URL` those tests are skipped. They use a randomized key
+namespace and delete only their own keys; they never flush Redis.
 
 Once per session the integration fixtures recreate the `public` schema and run
 `alembic upgrade head`, so the tests always run against the current migration
@@ -419,16 +527,20 @@ uv run pytest tests/test_auth_api.py tests/test_auth_tokens_api.py \
 # Authorization and ownership tests
 uv run pytest tests/test_authorization.py tests/test_authorization_ownership.py
 
-# PostgreSQL integration tests (TEST_DATABASE_URL must be set)
+# PostgreSQL + live Redis integration tests (both URLs must be set)
 uv run pytest -m integration
 
-# Complete suite (integration tests run when TEST_DATABASE_URL is set)
+# Live Redis cache integration tests only
+uv run pytest tests/integration/test_redis_integration.py
+
+# Complete suite (integration tests run when the URLs are set)
 uv run pytest
 ```
 
 Without `TEST_DATABASE_URL`, a plain `uv run pytest` reports the integration
 tests as skipped; `uv run pytest -m integration` fails loudly instead of running
-anything against SQLite.
+anything against SQLite. Redis integration tests are skipped when
+`TEST_REDIS_URL` is not set.
 
 #### Known testing limitations
 
@@ -445,8 +557,11 @@ anything against SQLite.
   partial unique index; concurrent requests could create two defaults.
 - Integration tests share one test database and truncate it between tests, so
   they must run serially (do not use `pytest-xdist` for them).
+- Cache integration tests verify TTL-bounded behavior; the concurrent-reader
+  repopulation race and the crash-between-commit-and-invalidation window remain
+  documented limitations rather than being eliminated.
 - There is no CI service configured in this repository; the integration layer
-  needs a running PostgreSQL instance.
+  needs a running PostgreSQL instance (and Redis for the cache tests).
 
 <a name="api-reference"></a>
 
@@ -525,6 +640,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 | Service | Inside Docker | On the host |
 | --- | --- | --- |
 | PostgreSQL | `postgres:5432` | `localhost:5433` |
+| Redis | `redis:6379` | `127.0.0.1:6379` |
 | Backend | `backend:8000` | `localhost:8000` |
 | pgAdmin | `pgadmin:80` | `localhost:5050` |
 
@@ -535,6 +651,10 @@ a container, `localhost` refers to that same container, where no database runs.
 `postgres` is the Compose service name, resolved by Docker's internal DNS on the
 shared `shopping-network`. `localhost:5433` is only for clients running on your host
 machine (for example, a locally started Uvicorn or `psql`).
+
+Redis follows the same rule: the backend uses `redis:6379`, while a backend running
+on your host uses `redis://localhost:6379/0` (the port is published on
+`127.0.0.1` only).
 
 ### Common Alembic commands
 
@@ -574,6 +694,10 @@ volume names are `ai-shopping-assistant_postgres_data` and
 `ai-shopping-assistant_pgadmin_data`. They survive container restarts and
 `docker compose down`.
 
+Redis is a disposable cache and deliberately has **no volume**: its contents are
+lost when the container is recreated, which is safe because PostgreSQL is the
+source of truth.
+
 ```bash
 # List the project's volumes
 docker volume ls | grep ai-shopping-assistant
@@ -604,6 +728,10 @@ your local `.env`.
 | `JWT_SECRET_KEY` | Backend | Secret used to sign access tokens. **Required**, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `JWT_ALGORITHM` | Backend | JWT signing algorithm: `HS256` (default), `HS384` or `HS512` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | Access-token lifetime in minutes (default `30`) |
+| `REDIS_URL` | Backend / Compose | Optional Redis URL. Unset or empty disables caching. Compose injects `redis://redis:6379/0`; host runs use `redis://localhost:6379/0` |
+| `CACHE_ENABLED` | Backend | Enables caching when `REDIS_URL` is set (default `true`) |
+| `CACHE_KEY_PREFIX` | Backend | Namespace for every cache key (default `aisa`) |
+| `CACHE_DEFAULT_TTL_SECONDS` | Backend | Default entry TTL when an operation passes none (default `300`) |
 | `POSTGRES_USER` | Compose / PostgreSQL | PostgreSQL username (default `shopping_user`) |
 | `POSTGRES_PASSWORD` | Compose / PostgreSQL | PostgreSQL password |
 | `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded form of `POSTGRES_PASSWORD`, embedded in `DATABASE_URL` |
@@ -620,6 +748,10 @@ Important details:
   read it from `.env`; Compose passes it from the root `.env`.
 - `POSTGRES_PASSWORD_URLENCODED` must match the URL-encoded form of
   `POSTGRES_PASSWORD`.
+- Redis is optional: with no `REDIS_URL`, the backend uses `NullCache` and every
+  endpoint keeps working. The client also reads optional
+  `CACHE_SOCKET_TIMEOUT_SECONDS` and `CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS`
+  (default `1.0` each).
 - Compose interpolates the whole file before applying profiles, so `PGADMIN_EMAIL`
   and `PGADMIN_PASSWORD` are required by any `docker compose` command, even when
   pgAdmin is not started.
@@ -632,7 +764,7 @@ Important details:
 Run from the repository root.
 
 ```bash
-# Build and start the backend and PostgreSQL in the background
+# Build and start the backend, PostgreSQL and Redis in the background
 docker compose up -d --build
 
 # Show container status
@@ -640,6 +772,12 @@ docker compose ps
 
 # Follow backend logs
 docker compose logs -f backend
+
+# Follow Redis logs
+docker compose logs -f redis
+
+# Check Redis health
+docker compose exec redis redis-cli ping
 
 # Follow all logs
 docker compose logs -f
@@ -699,15 +837,23 @@ Also make sure the Docker backend is stopped before starting a local Uvicorn on
 port `8000`.
 
 **Migration errors after changing the schema**
-Inspect the current state:
+Inspect the current state and the backend logs:
 
 ```bash
 docker compose exec backend alembic current
+docker compose logs backend
 ```
 
-During early development, an incompatible local volume can be reset with
-`docker compose down -v` followed by `docker compose up -d --build` (this destroys
-data).
+Correct the underlying migration or schema issue in the code, then apply pending
+migrations:
+
+```bash
+docker compose exec backend alembic upgrade head
+```
+
+> [!WARNING]
+> `docker compose down -v` deletes the persistent volumes and all database data.
+> It is not a routine reset step.
 
 **Dependencies changed but the container still runs old code**
 Rebuild: `docker compose up -d --build backend`.

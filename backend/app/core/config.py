@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,39 @@ class Settings(BaseSettings):
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = Field(default=30, gt=0)
+
+    # Redis is an optional cache: leaving REDIS_URL unset keeps caching disabled.
+    redis_url: str | None = None
+    cache_enabled: bool = True
+    cache_key_prefix: str = Field(
+        default="aisa",
+        min_length=1,
+        max_length=50,
+        pattern=r"^[A-Za-z0-9._-]+$",
+    )
+    cache_default_ttl_seconds: int = Field(default=300, gt=0)
+    cache_socket_timeout_seconds: float = Field(default=1.0, gt=0)
+    cache_socket_connect_timeout_seconds: float = Field(default=1.0, gt=0)
+
+    @field_validator("redis_url", mode="before")
+    @classmethod
+    def _blank_redis_url_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("redis_url")
+    @classmethod
+    def _validate_redis_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.startswith(("redis://", "rediss://", "unix://")):
+            raise ValueError("must start with redis://, rediss:// or unix://")
+        return value
+
+    @property
+    def cache_configured(self) -> bool:
+        return self.cache_enabled and self.redis_url is not None
 
 
 @lru_cache

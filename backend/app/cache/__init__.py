@@ -1,0 +1,53 @@
+"""Optional Redis cache infrastructure."""
+
+from app.cache.client import create_redis_client
+from app.cache.keys import (
+    LISTING_ITEM_PREFIX,
+    LISTING_LIST_PREFIX,
+    LISTING_PREFIX,
+    LISTING_PRODUCT_PREFIX,
+    LISTING_SEARCH_PREFIX,
+    PRODUCT_ITEM_PREFIX,
+    PRODUCT_LIST_PREFIX,
+    PRODUCT_PREFIX,
+    RETAILER_ITEM_PREFIX,
+    RETAILER_LIST_PREFIX,
+    RETAILER_PREFIX,
+    listing_item,
+    listing_list,
+    listing_product,
+    listing_search,
+    normalize_search_query,
+    product_item,
+    product_list,
+    retailer_item,
+    retailer_list,
+)
+from app.cache.service import CacheService, NullCache, RedisCache
+
+__all__ = [
+    "LISTING_ITEM_PREFIX",
+    "LISTING_LIST_PREFIX",
+    "LISTING_PREFIX",
+    "LISTING_PRODUCT_PREFIX",
+    "LISTING_SEARCH_PREFIX",
+    "PRODUCT_ITEM_PREFIX",
+    "PRODUCT_LIST_PREFIX",
+    "PRODUCT_PREFIX",
+    "RETAILER_ITEM_PREFIX",
+    "RETAILER_LIST_PREFIX",
+    "RETAILER_PREFIX",
+    "CacheService",
+    "NullCache",
+    "RedisCache",
+    "create_redis_client",
+    "listing_item",
+    "listing_list",
+    "listing_product",
+    "listing_search",
+    "normalize_search_query",
+    "product_item",
+    "product_list",
+    "retailer_item",
+    "retailer_list",
+]

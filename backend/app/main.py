@@ -1,4 +1,11 @@
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.api.exception_handlers import register_exception_handlers
 from app.api.routes import (
@@ -15,12 +22,70 @@ from app.api.routes import (
     users,
     wishlist,
 )
+from app.cache.client import create_redis_client
+from app.cache.service import CacheService, NullCache, RedisCache
 from app.core.config import settings
+from app.db.session import engine
+
+logger = logging.getLogger(__name__)
+
+# Outer bound for the startup PING; socket timeouts (1 s by default) apply per op.
+CACHE_STARTUP_TIMEOUT_SECONDS = 2.0
+
+
+async def _close_redis(client: Redis) -> None:
+    try:
+        await client.aclose()
+    except Exception as exc:  # noqa: BLE001 - cleanup must not block engine disposal
+        logger.warning("Redis client close failed (%s)", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    cache: CacheService = NullCache()
+    redis_client = None
+
+    try:
+        redis_client = create_redis_client(settings)
+    except (RedisError, OSError, ValueError) as exc:
+        logger.warning("Redis client creation failed (%s)", type(exc).__name__)
+
+    if redis_client is not None:
+        try:
+            await asyncio.wait_for(
+                redis_client.ping(),
+                timeout=CACHE_STARTUP_TIMEOUT_SECONDS,
+            )
+        except (RedisError, OSError, TimeoutError) as exc:
+            logger.warning("Redis unavailable (%s)", type(exc).__name__)
+            await _close_redis(redis_client)
+            redis_client = None
+        else:
+            cache = RedisCache(
+                redis_client,
+                prefix=settings.cache_key_prefix,
+                default_ttl=settings.cache_default_ttl_seconds,
+            )
+            logger.info("Redis cache enabled (prefix=%s)", settings.cache_key_prefix)
+
+    if redis_client is None:
+        logger.info("Redis cache not active; using NullCache")
+
+    app.state.cache = cache
+
+    try:
+        yield
+    finally:
+        if redis_client is not None:
+            await _close_redis(redis_client)
+        await engine.dispose()
+
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="An intelligent shopping assistant for the Moroccan market.",
+    lifespan=lifespan,
 )
 
 register_exception_handlers(app)

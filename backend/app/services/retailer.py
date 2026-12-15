@@ -1,18 +1,26 @@
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cache.keys import (
+    RETAILER_LIST_PREFIX,
+    RETAILER_LIST_TTL_SECONDS,
+    retailer_list,
+)
+from app.cache.service import CacheService, NullCache
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models import Retailer
 from app.repositories import RetailerRepository
-from app.schemas.retailer import RetailerCreate, RetailerUpdate
+from app.schemas.retailer import RetailerCreate, RetailerRead, RetailerUpdate
 
 
 class RetailerService:
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, cache: CacheService | None = None):
         self.repository = RetailerRepository(session)
         self.session = session
+        self.cache = cache or NullCache()
 
     async def get_retailer(self, retailer_id: UUID) -> Retailer:
         retailer = await self.repository.get_by_id(retailer_id)
@@ -25,15 +33,41 @@ class RetailerService:
         skip: int = 0,
         limit: int = 20,
         active_only: bool = True,
-    ) -> dict:
+    ) -> dict[str, Any]:
+        key = retailer_list(skip=skip, limit=limit, active_only=active_only)
+        cached = await self.cache.get(key)
+
+        if cached is not None:
+            return {
+                "items": [
+                    RetailerRead.model_validate(item) for item in cached["items"]
+                ],
+                "total": cached["total"],
+                "skip": cached["skip"],
+                "limit": cached["limit"],
+            }
+
         retailers = await self.repository.get_all(
             skip=skip,
             limit=limit,
             active_only=active_only,
         )
         total = await self.repository.count(active_only=active_only)
+        items = [RetailerRead.model_validate(retailer) for retailer in retailers]
+
+        await self.cache.set(
+            key,
+            {
+                "items": [item.model_dump(mode="json") for item in items],
+                "total": total,
+                "skip": skip,
+                "limit": limit,
+            },
+            ttl=RETAILER_LIST_TTL_SECONDS,
+        )
+
         return {
-            "items": retailers,
+            "items": items,
             "total": total,
             "skip": skip,
             "limit": limit,
@@ -43,26 +77,27 @@ class RetailerService:
         try:
             retailer = await self.repository.create(data)
             await self.session.commit()
-            await self.session.refresh(retailer)
-            return retailer
         except IntegrityError as exc:
             await self.session.rollback()
             raise ConflictError("A retailer with this name already exists.") from exc
         except Exception:
             await self.session.rollback()
             raise
+
+        await self.cache.delete_prefix(RETAILER_LIST_PREFIX)
+        await self.session.refresh(retailer)
+        return retailer
 
     async def update_retailer(
         self,
         retailer_id: UUID,
         data: RetailerUpdate,
     ) -> Retailer:
+        retailer = await self.get_retailer(retailer_id)
+
         try:
-            retailer = await self.get_retailer(retailer_id)
             updated = await self.repository.update(retailer, data)
             await self.session.commit()
-            await self.session.refresh(updated)
-            return updated
         except IntegrityError as exc:
             await self.session.rollback()
             raise ConflictError("A retailer with this name already exists.") from exc
@@ -70,9 +105,14 @@ class RetailerService:
             await self.session.rollback()
             raise
 
+        await self.cache.delete_prefix(RETAILER_LIST_PREFIX)
+        await self.session.refresh(updated)
+        return updated
+
     async def delete_retailer(self, retailer_id: UUID) -> None:
+        retailer = await self.get_retailer(retailer_id)
+
         try:
-            retailer = await self.get_retailer(retailer_id)
             await self.repository.delete(retailer)
             await self.session.commit()
         except IntegrityError as exc:
@@ -83,3 +123,5 @@ class RetailerService:
         except Exception:
             await self.session.rollback()
             raise
+
+        await self.cache.delete_prefix(RETAILER_LIST_PREFIX)
