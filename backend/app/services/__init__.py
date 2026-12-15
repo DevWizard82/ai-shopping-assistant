@@ -1,4 +1,5 @@
 from app.services.agent import AgentRunService
+from app.services.auth import AuthService
 from app.services.listing import ListingService
 from app.services.price_history import PriceHistoryService
 from app.services.product import ProductService
@@ -11,6 +12,7 @@ from app.services.wishlist import WishlistService
 
 __all__ = [
     "AgentRunService",
+    "AuthService",
     "ListingService",
     "PriceHistoryService",
     "ProductService",

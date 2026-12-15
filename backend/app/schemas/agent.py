@@ -7,7 +7,7 @@ from app.schemas.common import ORMBaseSchema
 
 
 class AgentRunCreate(ORMBaseSchema):
-    session_id: UUID | None = None
+    session_id: UUID
     agent_name: str = Field(min_length=2, max_length=100)
     input_data: dict = Field(default_factory=dict)
 

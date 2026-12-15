@@ -4,8 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db
-from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.api.dependencies import CurrentUser, get_db
+from app.core.exceptions import NotFoundError
+from app.schemas.user import UserRead, UserUpdate
 from app.services import UserService
 
 router = APIRouter()
@@ -17,24 +18,18 @@ def get_user_service(
     return UserService(session)
 
 
-@router.post(
-    "/",
-    response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_user(
-    data: UserCreate,
-    service: Annotated[UserService, Depends(get_user_service)],
-):
-    # Authentication/password hashing will be added in the security step.
-    raise NotImplementedError("User registration is not enabled yet")
+def ensure_self(user_id: UUID, current_user: CurrentUser) -> None:
+    if user_id != current_user.id:
+        raise NotFoundError("User not found")
 
 
 @router.get("/{user_id}", response_model=UserRead)
 async def get_user(
     user_id: UUID,
+    current_user: CurrentUser,
     service: Annotated[UserService, Depends(get_user_service)],
 ):
+    ensure_self(user_id, current_user)
     return await service.get_user(user_id)
 
 
@@ -42,8 +37,10 @@ async def get_user(
 async def update_user(
     user_id: UUID,
     data: UserUpdate,
+    current_user: CurrentUser,
     service: Annotated[UserService, Depends(get_user_service)],
 ):
+    ensure_self(user_id, current_user)
     return await service.update_user(user_id, data)
 
 
@@ -53,7 +50,9 @@ async def update_user(
 )
 async def delete_user(
     user_id: UUID,
+    current_user: CurrentUser,
     service: Annotated[UserService, Depends(get_user_service)],
 ):
+    ensure_self(user_id, current_user)
     await service.delete_user(user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

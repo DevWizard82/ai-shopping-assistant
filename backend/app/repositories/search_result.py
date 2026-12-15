@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import SearchResult
+from app.models import SearchResult, ShoppingSession
 
 
 class SearchResultRepository:
@@ -14,21 +14,32 @@ class SearchResultRepository:
     async def get_by_id(
         self,
         result_id: UUID,
+        user_id: UUID,
     ) -> SearchResult | None:
         result = await self.session.execute(
-            select(SearchResult).where(SearchResult.id == result_id)
+            select(SearchResult)
+            .join(ShoppingSession, SearchResult.session_id == ShoppingSession.id)
+            .where(
+                SearchResult.id == result_id,
+                ShoppingSession.user_id == user_id,
+            )
         )
         return result.scalar_one_or_none()
 
     async def get_by_session(
         self,
         session_id: UUID,
+        user_id: UUID,
         skip: int = 0,
         limit: int = 50,
     ) -> list[SearchResult]:
         result = await self.session.execute(
             select(SearchResult)
-            .where(SearchResult.session_id == session_id)
+            .join(ShoppingSession, SearchResult.session_id == ShoppingSession.id)
+            .where(
+                SearchResult.session_id == session_id,
+                ShoppingSession.user_id == user_id,
+            )
             .order_by(SearchResult.rank.asc().nullslast())
             .offset(skip)
             .limit(limit)

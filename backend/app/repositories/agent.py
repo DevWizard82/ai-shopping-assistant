@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AgentRun
+from app.models import AgentRun, ShoppingSession
 from app.schemas.agent import AgentRunCreate
 
 
@@ -12,21 +12,31 @@ class AgentRunRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def get_by_id(self, run_id: UUID) -> AgentRun | None:
+    async def get_by_id(self, run_id: UUID, user_id: UUID) -> AgentRun | None:
         result = await self.session.execute(
-            select(AgentRun).where(AgentRun.id == run_id)
+            select(AgentRun)
+            .join(ShoppingSession, AgentRun.session_id == ShoppingSession.id)
+            .where(
+                AgentRun.id == run_id,
+                ShoppingSession.user_id == user_id,
+            )
         )
         return result.scalar_one_or_none()
 
     async def get_by_session(
         self,
         session_id: UUID,
+        user_id: UUID,
         skip: int = 0,
         limit: int = 50,
     ) -> list[AgentRun]:
         result = await self.session.execute(
             select(AgentRun)
-            .where(AgentRun.session_id == session_id)
+            .join(ShoppingSession, AgentRun.session_id == ShoppingSession.id)
+            .where(
+                AgentRun.session_id == session_id,
+                ShoppingSession.user_id == user_id,
+            )
             .order_by(AgentRun.started_at.desc().nullslast())
             .offset(skip)
             .limit(limit)

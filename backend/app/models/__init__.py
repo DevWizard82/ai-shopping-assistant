@@ -224,7 +224,7 @@ class SearchResult(UUIDMixin, Base):
     listing: Mapped["ProductListing | None"] = relationship()
 
 
-class WishlistItem(UUIDMixin, Base):
+class WishlistItem(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "wishlist_items"
 
     __table_args__ = (

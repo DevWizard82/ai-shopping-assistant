@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.api.exception_handlers import register_exception_handlers
 from app.api.routes import (
     agent,
+    auth,
     health,
     listings,
     price_history,
@@ -27,6 +28,7 @@ register_exception_handlers(app)
 prefix = settings.api_v1_prefix
 
 app.include_router(health.router, prefix=prefix, tags=["Health"])
+app.include_router(auth.router, prefix=f"{prefix}/auth", tags=["Authentication"])
 app.include_router(products.router, prefix=f"{prefix}/products", tags=["Products"])
 app.include_router(retailers.router, prefix=f"{prefix}/retailers", tags=["Retailers"])
 app.include_router(listings.router, prefix=f"{prefix}/listings", tags=["Listings"])

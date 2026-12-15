@@ -19,7 +19,8 @@
 <p>
   The backend provides a REST API for a product catalogue, price history, shopping
   sessions, wishlists, shipping profiles, search results and agent-run records.
-  The AI agent layer is scaffolded; authentication is not implemented yet.
+  JWT authentication and per-user authorization are implemented; the AI agent
+  layer is still scaffolded.
 </p>
 
 </div>
@@ -64,23 +65,30 @@ documentation will be added later.
 
 - REST API for products, retailers, listings, users, shopping sessions, wishlist,
   shipping profiles, price history, search results and agent-run records.
+- Argon2id password hashing, JWT access tokens and per-user ownership checks on
+  user-owned resources.
 - Async persistence with SQLAlchemy 2, `asyncpg` and PostgreSQL 17.
-- Alembic migrations, including one initial migration that creates the full schema.
+- Alembic migrations, including the initial schema migration.
 - Health check at `GET /api/v1/health`.
 - Docker Compose stack for the backend and PostgreSQL, with an optional pgAdmin
   service.
 - Auto-generated OpenAPI documentation at `/docs` and `/redoc`.
+- Automated tests in two layers: fast unit/API tests on in-memory SQLite and
+  PostgreSQL integration tests for migrations, constraints, persistence and
+  query-layer ownership (`uv run pytest`).
 
 ### 🧭 Planned or not yet implemented
 
-- **Authentication and authorization** — user registration is disabled.
+- **Roles and admin authorization** — every account has the same permissions.
+- **Token revocation, refresh tokens and logout** — access tokens expire after
+  30 minutes and cannot be revoked early.
 - **AI agent execution** (LangGraph / OpenAI) — dependencies and data models only.
-- **Automated tests** — `pytest` and `pytest-asyncio` are installed, but the
-  repository has no test suite yet.
 - **Frontend documentation** — the Expo app exists; its docs are pending.
 
-> [!WARNING]
-> The API has no authentication yet. Do not expose it publicly in this state.
+> [!IMPORTANT]
+> User-owned endpoints require `Authorization: Bearer <token>`. Catalogue
+> endpoints (products, retailers, listings, price history) are still public and
+> there is no role model yet, so do not expose catalogue write access publicly.
 
 <a name="architecture"></a>
 
@@ -146,7 +154,7 @@ ai-shopping-assistant/
 │   ├── migrations/
 │   │   ├── env.py
 │   │   └── versions/           # Alembic revisions
-│   └── tests/                  # Empty (no test suite yet)
+│   └── tests/                  # pytest suite; integration/ targets PostgreSQL
 └── frontend/                   # Expo app (documented later)
 ```
 
@@ -352,8 +360,93 @@ uv run ruff check .
 
 ### 6. Tests
 
-`pytest` and `pytest-asyncio` are installed as dev dependencies, but there is no test
-suite in the repository yet.
+The backend has two test layers, both driven by pytest and pytest-asyncio:
+
+| Layer | Markers | Database | What it verifies |
+| --- | --- | --- | --- |
+| Fast unit/API | none | in-memory SQLite, recreated per test | routing, validation, registration/login, JWT edge cases, password hashing, cross-user authorization |
+| PostgreSQL integration | `integration`, `postgres` | dedicated PostgreSQL test database | real migrations, constraints, foreign-key actions, persistence, query/session lifecycle |
+
+The fast suite overrides the FastAPI database dependency with an isolated
+in-memory SQLite database. It never touches your development or production data.
+SQLite does not enforce foreign keys by default, so constraint and relationship
+behaviour is covered by the PostgreSQL layer instead.
+
+#### PostgreSQL test database
+
+Integration tests need a **dedicated** PostgreSQL database. They never use the
+development database: the test configuration refuses any URL whose database name
+does not end in `_test`, and skips (or fails, if `-m integration` was requested)
+when `TEST_DATABASE_URL` is not set. It never falls back to SQLite.
+
+Create the database once on the existing PostgreSQL server (this does not touch
+the development database or its Docker volume):
+
+```bash
+docker exec ai-shopping-assistant-postgres-1 \
+  createdb -U shopping_user shopping_assistant_test
+```
+
+Then export the connection URL (use the password from your local `.env`, with
+special characters URL-encoded):
+
+```bash
+export TEST_DATABASE_URL="postgresql+asyncpg://shopping_user:<password>@localhost:5433/shopping_assistant_test"
+```
+
+Once per session the integration fixtures recreate the `public` schema and run
+`alembic upgrade head`, so the tests always run against the current migration
+head. Application tables are truncated before every test, which makes the suite
+repeatable and independent of earlier runs. The test database is disposable:
+never store data in it.
+
+> [!WARNING]
+> Do not point `TEST_DATABASE_URL` at `shopping_assistant`. Do not run
+> `docker compose down -v`; it deletes the PostgreSQL volume.
+
+#### Commands
+
+All commands run from `backend/`:
+
+```bash
+# Fast unit/API tests only (no PostgreSQL required)
+uv run pytest -m "not integration"
+
+# Authentication and token tests
+uv run pytest tests/test_auth_api.py tests/test_auth_tokens_api.py \
+  tests/test_jwt.py tests/test_security.py
+
+# Authorization and ownership tests
+uv run pytest tests/test_authorization.py tests/test_authorization_ownership.py
+
+# PostgreSQL integration tests (TEST_DATABASE_URL must be set)
+uv run pytest -m integration
+
+# Complete suite (integration tests run when TEST_DATABASE_URL is set)
+uv run pytest
+```
+
+Without `TEST_DATABASE_URL`, a plain `uv run pytest` reports the integration
+tests as skipped; `uv run pytest -m integration` fails loudly instead of running
+anything against SQLite.
+
+#### Known testing limitations
+
+- The fast layer uses SQLite, so PostgreSQL-specific behaviour (foreign keys,
+  `ON DELETE` actions, timezone-aware timestamps, numeric types) is only proven
+  by the integration layer.
+- The in-memory SQLite client and the `db_session` fixture share one connection
+  (`StaticPool`); the PostgreSQL layer uses a real connection pool.
+- Migration **upgrade** from an empty schema is tested. Downgrade paths are not.
+- Case-insensitive email uniqueness is enforced by application lookups, not by a
+  PostgreSQL functional unique index, so two concurrent registrations that
+  differ only by letter case could still both succeed.
+- A single default shipping profile is enforced by application logic, not by a
+  partial unique index; concurrent requests could create two defaults.
+- Integration tests share one test database and truncate it between tests, so
+  they must run serially (do not use `pytest-xdist` for them).
+- There is no CI service configured in this repository; the integration layer
+  needs a running PostgreSQL instance.
 
 <a name="api-reference"></a>
 
@@ -369,26 +462,50 @@ the running application: [Swagger UI](http://localhost:8000/docs) ·
   where noted.
 - Request and response bodies are defined in [`backend/app/schemas/`](backend/app/schemas/)
   and shown in Swagger UI.
-- There is **no authentication** on any endpoint yet.
+- User-owned endpoints require `Authorization: Bearer <access_token>` from
+  `POST /auth/login`. Catalogue endpoints (products, retailers, listings, price
+  history) and the auth endpoints remain public.
+- A resource owned by another user is reported as **404**, the same as a missing
+  resource, so the API does not reveal that it exists.
 
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
 | Health | `GET /health` | Returns `{"status":"healthy","service":"AI Shopping Assistant API"}` |
+| Authentication | `POST /auth/register`<br>`POST /auth/login` | Register returns the public user; login returns a Bearer access token |
 | Products | `POST /products/`<br>`GET /products/`<br>`GET /products/{product_id}`<br>`PATCH /products/{product_id}`<br>`DELETE /products/{product_id}` | List supports `skip` / `limit` |
 | Retailers | `POST /retailers/`<br>`GET /retailers/`<br>`GET /retailers/{retailer_id}`<br>`PATCH /retailers/{retailer_id}`<br>`DELETE /retailers/{retailer_id}` | List supports `skip` / `limit` |
 | Listings | `POST /listings/`<br>`GET /listings/`<br>`GET /listings/search?q=`<br>`GET /listings/product/{product_id}`<br>`GET /listings/{listing_id}`<br>`PATCH /listings/{listing_id}`<br>`DELETE /listings/{listing_id}` | List supports `skip` / `limit`; search requires `q` and accepts `limit` |
-| Users | `POST /users/`<br>`GET /users/{user_id}`<br>`PATCH /users/{user_id}`<br>`DELETE /users/{user_id}` | `POST` is registered but raises `NotImplementedError` (registration disabled) |
-| Shopping sessions | `POST /shopping-sessions/`<br>`GET /shopping-sessions/`<br>`GET /shopping-sessions/{session_id}`<br>`PATCH /shopping-sessions/{session_id}/status`<br>`DELETE /shopping-sessions/{session_id}` | `user_id` query parameter required; list also supports `skip` / `limit`; status update requires `new_status` |
-| Wishlist | `GET /wishlist/`<br>`POST /wishlist/`<br>`DELETE /wishlist/{item_id}` | `user_id` query parameter required |
-| Shipping profiles | `GET /shipping-profiles/`<br>`GET /shipping-profiles/default`<br>`POST /shipping-profiles/`<br>`PATCH /shipping-profiles/{profile_id}`<br>`PATCH /shipping-profiles/{profile_id}/default`<br>`DELETE /shipping-profiles/{profile_id}` | `user_id` query parameter required |
+| Users | `GET /users/{user_id}`<br>`PATCH /users/{user_id}`<br>`DELETE /users/{user_id}` | Bearer token required; only your own account is accessible |
+| Shopping sessions | `POST /shopping-sessions/`<br>`GET /shopping-sessions/`<br>`GET /shopping-sessions/{session_id}`<br>`PATCH /shopping-sessions/{session_id}/status`<br>`DELETE /shopping-sessions/{session_id}` | Bearer token required; sessions belong to the authenticated user; list also supports `skip` / `limit`; status update requires `new_status` |
+| Wishlist | `GET /wishlist/`<br>`POST /wishlist/`<br>`DELETE /wishlist/{item_id}` | Bearer token required; only your own items are accessible |
+| Shipping profiles | `GET /shipping-profiles/`<br>`GET /shipping-profiles/default`<br>`POST /shipping-profiles/`<br>`PATCH /shipping-profiles/{profile_id}`<br>`PATCH /shipping-profiles/{profile_id}/default`<br>`DELETE /shipping-profiles/{profile_id}` | Bearer token required; only your own profiles are accessible |
 | Price history | `POST /price-history/`<br>`GET /price-history/listing/{listing_id}`<br>`GET /price-history/{history_id}`<br>`DELETE /price-history/{history_id}` | |
-| Search results | `POST /search-results/`<br>`GET /search-results/session/{session_id}`<br>`GET /search-results/{result_id}`<br>`DELETE /search-results/{result_id}` | |
-| Agent runs | `POST /agent-runs/`<br>`GET /agent-runs/session/{session_id}`<br>`GET /agent-runs/{run_id}`<br>`PATCH /agent-runs/{run_id}/execution`<br>`DELETE /agent-runs/{run_id}` | Stores run records; agent execution itself is not implemented |
+| Search results | `POST /search-results/`<br>`GET /search-results/session/{session_id}`<br>`GET /search-results/{result_id}`<br>`DELETE /search-results/{result_id}` | Bearer token required; only results under your own shopping sessions are accessible |
+| Agent runs | `POST /agent-runs/`<br>`GET /agent-runs/session/{session_id}`<br>`GET /agent-runs/{run_id}`<br>`PATCH /agent-runs/{run_id}/execution`<br>`DELETE /agent-runs/{run_id}` | Bearer token required; runs belong to a shopping session you own; agent execution itself is not implemented |
 
 Example:
 
 ```bash
 curl http://localhost:8000/api/v1/health
+```
+
+### Authentication example
+
+```bash
+# Register
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"a-strong-password"}'
+
+# Login and keep the access token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"a-strong-password"}' \
+  | python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
+
+# Call a protected endpoint
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/api/v1/shopping-sessions/
 ```
 
 <a name="database"></a>
@@ -484,6 +601,9 @@ your local `.env`.
 | `API_V1_PREFIX` | Backend | Base path for API routes (default `/api/v1`) |
 | `OPENAI_API_KEY` | Reserved | OpenAI key for planned agent features; unused by current code |
 | `DATABASE_URL` | Backend | SQLAlchemy async database URL. **Required** (no default). Compose builds it for the container; set it for local development |
+| `JWT_SECRET_KEY` | Backend | Secret used to sign access tokens. **Required**, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `JWT_ALGORITHM` | Backend | JWT signing algorithm: `HS256` (default), `HS384` or `HS512` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | Access-token lifetime in minutes (default `30`) |
 | `POSTGRES_USER` | Compose / PostgreSQL | PostgreSQL username (default `shopping_user`) |
 | `POSTGRES_PASSWORD` | Compose / PostgreSQL | PostgreSQL password |
 | `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded form of `POSTGRES_PASSWORD`, embedded in `DATABASE_URL` |
@@ -496,6 +616,8 @@ Important details:
 - `DATABASE_URL` has no default in `Settings`
   ([`backend/app/core/config.py`](backend/app/core/config.py)); the app fails to start
   without it.
+- `JWT_SECRET_KEY` also has no default and must be at least 32 characters. Local runs
+  read it from `.env`; Compose passes it from the root `.env`.
 - `POSTGRES_PASSWORD_URLENCODED` must match the URL-encoded form of
   `POSTGRES_PASSWORD`.
 - Compose interpolates the whole file before applying profiles, so `PGADMIN_EMAIL`

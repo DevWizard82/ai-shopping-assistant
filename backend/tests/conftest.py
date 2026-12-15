@@ -1,0 +1,106 @@
+import os
+
+# Force the test process onto an isolated in-memory database and a throwaway
+# signing key before the application imports its settings.
+os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-chars"
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ["ENVIRONMENT"] = "test"
+
+from collections.abc import AsyncGenerator
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from tests.helpers import (
+    TEST_PASSWORD,
+    create_product,
+    register_and_login,
+)
+
+
+@pytest.fixture
+async def engine() -> AsyncGenerator:
+    test_engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+
+    async with test_engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    yield test_engine
+
+    await test_engine.dispose()
+
+
+@pytest.fixture
+async def session_factory(engine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+
+@pytest.fixture
+async def db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession]:
+    async with session_factory() as session:
+        yield session
+
+
+@pytest.fixture
+async def client(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncClient]:
+    async def override_get_db() -> AsyncGenerator[AsyncSession]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def user_factory(client: AsyncClient):
+    async def make(
+        email: str,
+        password: str = TEST_PASSWORD,
+    ) -> tuple[dict, dict[str, str]]:
+        return await register_and_login(client, email, password)
+
+    return make
+
+
+@pytest.fixture
+async def user_a(user_factory) -> tuple[dict, dict[str, str]]:
+    return await user_factory("user-a@example.com")
+
+
+@pytest.fixture
+async def user_b(user_factory) -> tuple[dict, dict[str, str]]:
+    return await user_factory("user-b@example.com")
+
+
+@pytest.fixture
+async def product(client: AsyncClient) -> dict:
+    return await create_product(client)

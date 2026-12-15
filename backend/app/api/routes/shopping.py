@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db
+from app.api.dependencies import CurrentUser, get_db
 from app.schemas.shopping import ShoppingSessionCreate, ShoppingSessionRead
 from app.services import ShoppingSessionService
 
@@ -23,22 +23,22 @@ def get_shopping_service(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_shopping_session(
-    user_id: UUID,
     data: ShoppingSessionCreate,
+    current_user: CurrentUser,
     service: Annotated[ShoppingSessionService, Depends(get_shopping_service)],
 ):
-    return await service.create_session(user_id, data)
+    return await service.create_session(current_user.id, data)
 
 
 @router.get("/", response_model=list[ShoppingSessionRead])
 async def get_shopping_sessions(
-    user_id: UUID,
+    current_user: CurrentUser,
     service: Annotated[ShoppingSessionService, Depends(get_shopping_service)],
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ):
     result = await service.get_user_sessions(
-        user_id,
+        current_user.id,
         skip=skip,
         limit=limit,
     )
@@ -48,22 +48,22 @@ async def get_shopping_sessions(
 @router.get("/{session_id}", response_model=ShoppingSessionRead)
 async def get_shopping_session(
     session_id: UUID,
-    user_id: UUID,
+    current_user: CurrentUser,
     service: Annotated[ShoppingSessionService, Depends(get_shopping_service)],
 ):
-    return await service.get_session(session_id, user_id)
+    return await service.get_session(session_id, current_user.id)
 
 
 @router.patch("/{session_id}/status", response_model=ShoppingSessionRead)
 async def update_shopping_session_status(
     session_id: UUID,
-    user_id: UUID,
     new_status: str,
+    current_user: CurrentUser,
     service: Annotated[ShoppingSessionService, Depends(get_shopping_service)],
 ):
     return await service.update_session_status(
         session_id,
-        user_id,
+        current_user.id,
         new_status,
     )
 
@@ -74,8 +74,8 @@ async def update_shopping_session_status(
 )
 async def delete_shopping_session(
     session_id: UUID,
-    user_id: UUID,
+    current_user: CurrentUser,
     service: Annotated[ShoppingSessionService, Depends(get_shopping_service)],
 ):
-    await service.delete_session(session_id, user_id)
+    await service.delete_session(session_id, current_user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
