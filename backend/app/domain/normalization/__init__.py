@@ -1,0 +1,73 @@
+"""Pure, framework-independent product normalization logic."""
+
+from app.domain.normalization.identifiers import (
+    Asin,
+    Gtin,
+    GtinClaim,
+    GtinConflict,
+    GtinFormat,
+    GtinRole,
+    IdentifierCandidate,
+    IdentifierScheme,
+    InvalidIdentifier,
+    Mpn,
+    MpnClaim,
+    RetailerSku,
+    VariantIdentifiers,
+)
+from app.domain.normalization.text import (
+    NormalizedText,
+    normalize_display,
+    normalize_match_key,
+)
+from app.domain.normalization.units import (
+    ConversionResult,
+    Dimension,
+    DimensionMismatchError,
+    InexactConversionError,
+    Quantity,
+    RoundingMode,
+    Unit,
+    UnknownUnit,
+    parse_unit,
+)
+from app.domain.normalization.values import (
+    Evidence,
+    Provenanced,
+    SourceKind,
+    SourceRef,
+    ValueState,
+)
+
+__all__ = [
+    "Asin",
+    "ConversionResult",
+    "Dimension",
+    "DimensionMismatchError",
+    "Evidence",
+    "Gtin",
+    "GtinClaim",
+    "GtinConflict",
+    "GtinFormat",
+    "GtinRole",
+    "IdentifierCandidate",
+    "IdentifierScheme",
+    "InexactConversionError",
+    "InvalidIdentifier",
+    "Mpn",
+    "MpnClaim",
+    "NormalizedText",
+    "Provenanced",
+    "Quantity",
+    "RetailerSku",
+    "RoundingMode",
+    "SourceKind",
+    "SourceRef",
+    "Unit",
+    "UnknownUnit",
+    "ValueState",
+    "VariantIdentifiers",
+    "normalize_display",
+    "normalize_match_key",
+    "parse_unit",
+]

@@ -19,8 +19,8 @@
 <p>
   The backend provides a REST API for a product catalogue, price history, shopping
   sessions, wishlists, shipping profiles, search results and agent-run records.
-  JWT authentication and per-user authorization are implemented; the AI agent
-  layer is still scaffolded.
+  JWT authentication and per-user authorization are implemented. The AI agent
+  layer and the Expo frontend are scaffolded, not functional.
 </p>
 
 </div>
@@ -54,40 +54,47 @@ backend delivers the commerce data model and API; the OpenAI and LangGraph
 dependencies, configuration and agent-related tables exist, but **no agent logic is
 implemented yet**.
 
-This README documents the backend and its infrastructure. The repository also
-contains an Expo (React Native) frontend under [`frontend/`](frontend/); frontend
-documentation will be added later.
+The repository also contains an Expo (React Native) frontend under
+[`frontend/`](frontend/). It is currently the Expo starter template: two tab
+screens with no API client, authentication or shopping UI. See the
+[frontend documentation](docs/frontend/README.md).
+
+### 📚 Documentation
+
+Detailed technical documentation lives in [`docs/`](docs/README.md):
+
+| Document | Contents |
+| --- | --- |
+| [Architecture](docs/architecture/README.md) | System overview, backend layering, request lifecycle, infrastructure |
+| [Database](docs/database/README.md) | Complete ERD and per-table reference |
+| [API](docs/api/README.md) | Every endpoint, schemas and error responses |
+| [Security](docs/security/README.md) | Authentication, authorization and limitations |
+| [Frontend](docs/frontend/README.md) | Expo app structure and current status |
 
 <a name="features"></a>
 
 ## ✨ Features
 
-### ✅ Implemented
+### 📊 Implementation status
 
-- REST API for products, retailers, listings, users, shopping sessions, wishlist,
-  shipping profiles, price history, search results and agent-run records.
-- Argon2id password hashing, JWT access tokens and per-user ownership checks on
-  user-owned resources.
-- Async persistence with SQLAlchemy 2, `asyncpg` and PostgreSQL 17.
-- Optional Redis read-through caching for product, listing and retailer reads,
-  with a no-op fallback when Redis is unavailable.
-- Alembic migrations, including the initial schema migration.
-- Health check at `GET /api/v1/health`.
-- Docker Compose stack for the backend, PostgreSQL and Redis, with an optional
-  pgAdmin service.
-- Auto-generated OpenAPI documentation at `/docs` and `/redoc`.
-- Automated tests in three layers: fast unit/API tests on in-memory SQLite,
-  PostgreSQL integration tests for migrations, constraints, persistence and
-  query-layer ownership, and live Redis + PostgreSQL cache integration tests
-  (`uv run pytest`).
+| Area | Status | Notes |
+| --- | --- | --- |
+| Backend REST API | **Implemented** | Products, retailers, listings, users, shopping sessions, wishlist, shipping profiles, price history, search results and agent-run records |
+| Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, per-user checks on user-owned resources |
+| Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
+| Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
+| Alembic migrations | **Implemented** | Initial schema plus wishlist timestamps |
+| Domain primitives | **Implemented (not wired)** | `Money` plus normalization value objects (text, provenance, identifiers, units); no service uses them yet |
+| Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
+| Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
+| AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
+| Expo frontend | **Scaffolded** | Starter template with two tab screens; no shopping UI |
+| Frontend ↔ backend integration | **Planned** | No API client exists in `frontend/src` |
+| Shopping Intelligence | **Planned** | Normalization, matching, FX, import costs, landed cost, reliability and ranking |
+| Roles and admin authorization | **Planned** | Every account currently has the same permissions |
+| Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 
-### 🧭 Planned or not yet implemented
-
-- **Roles and admin authorization** — every account has the same permissions.
-- **Token revocation, refresh tokens and logout** — access tokens expire after
-  30 minutes and cannot be revoked early.
-- **AI agent execution** (LangGraph / OpenAI) — dependencies and data models only.
-- **Frontend documentation** — the Expo app exists; its docs are pending.
+See [`docs/`](docs/README.md) for the detailed reference behind each row.
 
 > [!IMPORTANT]
 > User-owned endpoints require `Authorization: Bearer <token>`. Catalogue
@@ -97,6 +104,8 @@ documentation will be added later.
 <a name="architecture"></a>
 
 ## 🏗️ Architecture
+
+Full documentation: [docs/architecture/README.md](docs/architecture/README.md).
 
 The backend follows a layered structure:
 
@@ -129,6 +138,9 @@ PostgreSQL
 - **Schemas** (`app/schemas/`) are Pydantic request/response models.
 - **Core** (`app/core/`) holds settings and domain exceptions.
 - **DB** (`app/db/`) holds the async engine, session factory and declarative base.
+- **Domain** (`app/domain/`) holds pure, framework-free primitives such as
+  `Money` and the normalization value objects; it has no database, HTTP or cache
+  dependency. See [docs/domain](docs/domain/README.md).
 
 ### Repository structure
 
@@ -153,6 +165,7 @@ ai-shopping-assistant/
 │   │   ├── cache/              # CacheService, RedisCache, NullCache, keys
 │   │   ├── core/               # Settings and domain exceptions
 │   │   ├── db/                 # Engine, session factory, declarative base
+│   │   ├── domain/             # Pure domain logic (Money, normalization)
 │   │   ├── integrations/       # Placeholder (empty)
 │   │   ├── models/             # SQLAlchemy models
 │   │   ├── repositories/       # Data access
@@ -162,7 +175,8 @@ ai-shopping-assistant/
 │   │   ├── env.py
 │   │   └── versions/           # Alembic revisions
 │   └── tests/                  # pytest suite; integration/ targets PostgreSQL + Redis
-└── frontend/                   # Expo app (documented later)
+├── docs/                       # Architecture, database, API and security docs
+└── frontend/                   # Expo starter app
 ```
 
 ### Technology stack
@@ -567,6 +581,8 @@ anything against SQLite. Redis integration tests are skipped when
 
 ## 📡 API Reference
 
+Full reference: [docs/api/README.md](docs/api/README.md).
+
 All routes are prefixed with `/api/v1` (the `API_V1_PREFIX` setting). Paths in the
 tables below are relative to that prefix. Interactive documentation is generated by
 the running application: [Swagger UI](http://localhost:8000/docs) ·
@@ -626,6 +642,8 @@ curl -H "Authorization: Bearer $TOKEN" \
 <a name="database"></a>
 
 ## 🗄️ Database
+
+Full reference: [docs/database/README.md](docs/database/README.md).
 
 - **Engine:** PostgreSQL 17, accessed asynchronously with SQLAlchemy 2 and `asyncpg`.
 - **Schema management:** Alembic, configured in
