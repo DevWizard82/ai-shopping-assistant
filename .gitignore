@@ -30,6 +30,9 @@ web-build/
 skills-lock.json
 **/skills-lock.json
 
+# Graphify
+graphify-out/
+
 # IDEs
 .idea/
 .vscode/
