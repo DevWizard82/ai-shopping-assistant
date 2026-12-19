@@ -210,8 +210,10 @@ the database and the cache. `app/domain/` is the deliberate exception: it is
 framework-free, has no I/O, and is used for logic that must stay deterministic
 and independently testable. It contains A1 `Money` (exact `Decimal` arithmetic,
 currency syntax validation, no implicit rounding) and the normalization package
-(provenance, text keys, identifiers, exact unit conversion). None of it is
-imported by a service yet. See [Domain documentation](../domain/README.md).
+(provenance, text keys, identifiers, exact unit conversion, attribute definitions
+and validation, completeness reporting, multi-value interpretation and the
+variant-signature view). None of it is imported by a service yet. See
+[Domain documentation](../domain/README.md).
 
 ---
 
