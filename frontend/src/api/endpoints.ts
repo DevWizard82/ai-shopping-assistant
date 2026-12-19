@@ -1,0 +1,193 @@
+import { apiRequest } from './client';
+import type {
+  AgentRunCreate,
+  AgentRunExecutionUpdate,
+  AgentRunRead,
+  HealthResponse,
+  ListingCreate,
+  ListingRead,
+  ListingUpdate,
+  LoginRequest,
+  PriceHistoryCreate,
+  PriceHistoryRead,
+  ProductCreate,
+  ProductRead,
+  ProductUpdate,
+  RetailerCreate,
+  RetailerRead,
+  RetailerUpdate,
+  SearchResultCreate,
+  SearchResultRead,
+  ShippingProfileCreate,
+  ShippingProfileRead,
+  ShippingProfileUpdate,
+  ShoppingSessionCreate,
+  ShoppingSessionRead,
+  TokenResponse,
+  UserCreate,
+  UserRead,
+  UserUpdate,
+  WishlistItemCreate,
+  WishlistItemRead,
+} from './types';
+
+export const healthApi = {
+  check: (baseUrl?: string) =>
+    apiRequest<HealthResponse>('/health', { baseUrl }),
+};
+
+export const authApi = {
+  register: (data: UserCreate) =>
+    apiRequest<UserRead>('/auth/register', { method: 'POST', body: data }),
+  login: (data: LoginRequest) =>
+    apiRequest<TokenResponse>('/auth/login', { method: 'POST', body: data }),
+};
+
+export const usersApi = {
+  get: (userId: string) => apiRequest<UserRead>(`/users/${userId}`),
+  update: (userId: string, data: UserUpdate) =>
+    apiRequest<UserRead>(`/users/${userId}`, { method: 'PATCH', body: data }),
+  remove: (userId: string) =>
+    apiRequest<void>(`/users/${userId}`, { method: 'DELETE' }),
+};
+
+export const productsApi = {
+  list: (skip = 0, limit = 50) =>
+    apiRequest<ProductRead[]>('/products/', { query: { skip, limit } }),
+  get: (productId: string) => apiRequest<ProductRead>(`/products/${productId}`),
+  create: (data: ProductCreate) =>
+    apiRequest<ProductRead>('/products/', { method: 'POST', body: data }),
+  update: (productId: string, data: ProductUpdate) =>
+    apiRequest<ProductRead>(`/products/${productId}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+  remove: (productId: string) =>
+    apiRequest<void>(`/products/${productId}`, { method: 'DELETE' }),
+};
+
+export const retailersApi = {
+  list: (skip = 0, limit = 50, activeOnly = true) =>
+    apiRequest<RetailerRead[]>('/retailers/', {
+      query: { skip, limit, active_only: activeOnly },
+    }),
+  get: (retailerId: string) =>
+    apiRequest<RetailerRead>(`/retailers/${retailerId}`),
+  create: (data: RetailerCreate) =>
+    apiRequest<RetailerRead>('/retailers/', { method: 'POST', body: data }),
+  update: (retailerId: string, data: RetailerUpdate) =>
+    apiRequest<RetailerRead>(`/retailers/${retailerId}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+  remove: (retailerId: string) =>
+    apiRequest<void>(`/retailers/${retailerId}`, { method: 'DELETE' }),
+};
+
+export const listingsApi = {
+  list: (skip = 0, limit = 50) =>
+    apiRequest<ListingRead[]>('/listings/', { query: { skip, limit } }),
+  search: (q: string, limit = 30) =>
+    apiRequest<ListingRead[]>('/listings/search', { query: { q, limit } }),
+  byProduct: (productId: string) =>
+    apiRequest<ListingRead[]>(`/listings/product/${productId}`),
+  get: (listingId: string) => apiRequest<ListingRead>(`/listings/${listingId}`),
+  create: (data: ListingCreate) =>
+    apiRequest<ListingRead>('/listings/', { method: 'POST', body: data }),
+  update: (listingId: string, data: ListingUpdate) =>
+    apiRequest<ListingRead>(`/listings/${listingId}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+  remove: (listingId: string) =>
+    apiRequest<void>(`/listings/${listingId}`, { method: 'DELETE' }),
+};
+
+export const priceHistoryApi = {
+  byListing: (listingId: string) =>
+    apiRequest<PriceHistoryRead[]>(`/price-history/listing/${listingId}`),
+  create: (data: PriceHistoryCreate) =>
+    apiRequest<PriceHistoryRead>('/price-history/', {
+      method: 'POST',
+      body: data,
+    }),
+  remove: (historyId: string) =>
+    apiRequest<void>(`/price-history/${historyId}`, { method: 'DELETE' }),
+};
+
+export const sessionsApi = {
+  list: (skip = 0, limit = 50) =>
+    apiRequest<ShoppingSessionRead[]>('/shopping-sessions/', {
+      query: { skip, limit },
+    }),
+  get: (sessionId: string) =>
+    apiRequest<ShoppingSessionRead>(`/shopping-sessions/${sessionId}`),
+  create: (data: ShoppingSessionCreate) =>
+    apiRequest<ShoppingSessionRead>('/shopping-sessions/', {
+      method: 'POST',
+      body: data,
+    }),
+  updateStatus: (sessionId: string, newStatus: string) =>
+    apiRequest<ShoppingSessionRead>(`/shopping-sessions/${sessionId}/status`, {
+      method: 'PATCH',
+      query: { new_status: newStatus },
+    }),
+  remove: (sessionId: string) =>
+    apiRequest<void>(`/shopping-sessions/${sessionId}`, { method: 'DELETE' }),
+};
+
+export const searchResultsApi = {
+  bySession: (sessionId: string) =>
+    apiRequest<SearchResultRead[]>(`/search-results/session/${sessionId}`),
+  create: (data: SearchResultCreate) =>
+    apiRequest<SearchResultRead>('/search-results/', {
+      method: 'POST',
+      body: data,
+    }),
+  remove: (resultId: string) =>
+    apiRequest<void>(`/search-results/${resultId}`, { method: 'DELETE' }),
+};
+
+export const wishlistApi = {
+  list: () => apiRequest<WishlistItemRead[]>('/wishlist/'),
+  add: (data: WishlistItemCreate) =>
+    apiRequest<WishlistItemRead>('/wishlist/', { method: 'POST', body: data }),
+  remove: (itemId: string) =>
+    apiRequest<void>(`/wishlist/${itemId}`, { method: 'DELETE' }),
+};
+
+export const shippingProfilesApi = {
+  list: () => apiRequest<ShippingProfileRead[]>('/shipping-profiles/'),
+  getDefault: () =>
+    apiRequest<ShippingProfileRead>('/shipping-profiles/default'),
+  create: (data: ShippingProfileCreate) =>
+    apiRequest<ShippingProfileRead>('/shipping-profiles/', {
+      method: 'POST',
+      body: data,
+    }),
+  update: (profileId: string, data: ShippingProfileUpdate) =>
+    apiRequest<ShippingProfileRead>(`/shipping-profiles/${profileId}`, {
+      method: 'PATCH',
+      body: data,
+    }),
+  setDefault: (profileId: string) =>
+    apiRequest<ShippingProfileRead>(`/shipping-profiles/${profileId}/default`, {
+      method: 'PATCH',
+    }),
+  remove: (profileId: string) =>
+    apiRequest<void>(`/shipping-profiles/${profileId}`, { method: 'DELETE' }),
+};
+
+export const agentRunsApi = {
+  bySession: (sessionId: string) =>
+    apiRequest<AgentRunRead[]>(`/agent-runs/session/${sessionId}`),
+  create: (data: AgentRunCreate) =>
+    apiRequest<AgentRunRead>('/agent-runs/', { method: 'POST', body: data }),
+  updateExecution: (runId: string, data: AgentRunExecutionUpdate) =>
+    apiRequest<AgentRunRead>(`/agent-runs/${runId}/execution`, {
+      method: 'PATCH',
+      body: data,
+    }),
+  remove: (runId: string) =>
+    apiRequest<void>(`/agent-runs/${runId}`, { method: 'DELETE' }),
+};
