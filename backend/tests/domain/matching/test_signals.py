@@ -5,6 +5,7 @@ import pytest
 from app.domain.matching.policy import (
     MatchPolicy,
     MpnLevel,
+    RegistryCompatibility,
     VariantDiscriminatorPolicy,
 )
 from app.domain.matching.results import (
@@ -15,6 +16,7 @@ from app.domain.matching.results import (
 from app.domain.matching.signals import (
     MatchCandidate,
     _canonical_value,
+    build_category_signal,
     build_family_signals,
     build_variant_signals,
 )
@@ -803,3 +805,37 @@ def test_measurement_comparison_does_not_mutate_sources():
     assert right.attributes.require(WEIGHT) == right_resolution
     stored = right.attributes.require(WEIGHT).value.values[0]
     assert stored.unit is AttributeUnit.KG
+
+
+def test_build_category_signal_different_category_is_decisive_opposition():
+    result = build_category_signal(
+        RegistryCompatibility.DIFFERENT_CATEGORY,
+        MatchPolicy(),
+    )
+
+    assert result.kind is SignalKind.CATEGORY
+    assert result.direction is SignalDirection.OPPOSES
+    assert result.strength is SignalStrength.DECISIVE
+    assert result.attribute_key is None
+
+
+def test_build_category_signal_preserves_existing_semantics():
+    identical = build_category_signal(
+        RegistryCompatibility.IDENTICAL,
+        MatchPolicy(),
+    )
+    strict = build_category_signal(
+        RegistryCompatibility.SAME_CATEGORY_DIFFERENT_DEFINITIONS,
+        MatchPolicy(),
+    )
+    partial = build_category_signal(
+        RegistryCompatibility.SAME_CATEGORY_DIFFERENT_DEFINITIONS,
+        MatchPolicy(allow_partial_registry_comparison=True),
+    )
+
+    assert identical.direction is SignalDirection.SUPPORTS
+    assert identical.strength is SignalStrength.WEAK
+    assert strict.direction is SignalDirection.NEUTRAL
+    assert strict.strength is SignalStrength.STRONG
+    assert partial.direction is SignalDirection.NEUTRAL
+    assert partial.strength is SignalStrength.WEAK

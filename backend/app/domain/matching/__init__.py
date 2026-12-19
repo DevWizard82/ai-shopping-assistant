@@ -1,5 +1,6 @@
 """Pure, framework-independent matching contracts and signal construction."""
 
+from app.domain.matching.family import match_family
 from app.domain.matching.family_key import (
     FamilyKey,
     FamilyKeyComparison,
@@ -55,5 +56,6 @@ __all__ = [
     "build_family_signals",
     "build_variant_signals",
     "compare_family_keys",
+    "match_family",
     "same_resolved_components",
 ]

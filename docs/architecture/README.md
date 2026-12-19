@@ -215,6 +215,11 @@ and validation, completeness reporting, multi-value interpretation and the
 variant-signature view). None of it is imported by a service yet. See
 [Domain documentation](../domain/README.md).
 
+The matching subpackage (`app/domain/matching/`) adds the family matching engine,
+`match_family`, with the frozen F1–F16 decision precedence and a
+`FamilyMatchResult` that requires both `FamilyKey` values. Variant matching and
+`VariantKey` are not implemented.
+
 ---
 
 ## Frontend/backend interaction

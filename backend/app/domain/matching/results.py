@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from app.domain.matching.family_key import FamilyKey
 from app.domain.normalization.attribute_values import AttributeKey
 
 __all__ = [
@@ -193,13 +194,19 @@ def _optional_key(value: object, name: str) -> str | None:
     return _require_non_empty_str(value, name)
 
 
+def _require_family_key(value: object, name: str) -> FamilyKey:
+    if not isinstance(value, FamilyKey):
+        raise TypeError(f"{name} must be a FamilyKey")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class FamilyMatchResult:
     """Family-level decision with its explained signals."""
 
     outcome: MatchOutcome
-    left_family_key: str | None
-    right_family_key: str | None
+    left_family_key: FamilyKey
+    right_family_key: FamilyKey
     signals: tuple[MatchSignal, ...]
 
     def __post_init__(self) -> None:
@@ -208,12 +215,12 @@ class FamilyMatchResult:
         object.__setattr__(
             self,
             "left_family_key",
-            _optional_key(self.left_family_key, "left_family_key"),
+            _require_family_key(self.left_family_key, "left_family_key"),
         )
         object.__setattr__(
             self,
             "right_family_key",
-            _optional_key(self.right_family_key, "right_family_key"),
+            _require_family_key(self.right_family_key, "right_family_key"),
         )
 
         signals = _freeze_signals(self.signals)
