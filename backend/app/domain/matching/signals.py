@@ -46,7 +46,12 @@ from app.domain.normalization.units import (
 )
 from app.domain.normalization.values import Evidence, Provenanced, SourceRef, ValueState
 
-__all__ = ["MatchCandidate", "build_family_signals", "build_variant_signals"]
+__all__ = [
+    "MatchCandidate",
+    "build_category_signal",
+    "build_family_signals",
+    "build_variant_signals",
+]
 
 _CONCRETE_STATES = frozenset(
     {ValueState.EXPLICIT, ValueState.EXTRACTED, ValueState.MANUAL}
@@ -326,7 +331,7 @@ def _compare_identity_group(
 # --- Signal builders -----------------------------------------------------
 
 
-def _category_signal(
+def build_category_signal(
     compatibility: RegistryCompatibility,
     policy: MatchPolicy,
 ) -> MatchSignal:
@@ -588,7 +593,7 @@ def build_family_signals(
     policy.validate_registry(left.attributes.registry)
 
     compatibility = policy.registry_compatibility(left.attributes, right.attributes)
-    signals: list[MatchSignal] = [_category_signal(compatibility, policy)]
+    signals: list[MatchSignal] = [build_category_signal(compatibility, policy)]
     signals.extend(_configuration_signals(left.attributes.registry))
 
     if (

@@ -90,7 +90,7 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
 | Expo frontend | **Scaffolded** | Starter template with two tab screens; no shopping UI |
 | Frontend ↔ backend integration | **Planned** | No API client exists in `frontend/src` |
-| Shopping Intelligence | **Partial** | Product normalization domain implemented (not wired); matching, FX, import costs, landed cost, reliability and ranking are planned |
+| Shopping Intelligence | **Partial** | Product normalization and family matching domains implemented (not wired); variant matching, FX, import costs, landed cost, reliability and ranking are planned |
 | Roles and admin authorization | **Planned** | Every account currently has the same permissions |
 | Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 

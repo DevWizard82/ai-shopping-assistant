@@ -2,6 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+from app.domain.matching.family_key import build_family_key
 from app.domain.matching.results import (
     FamilyMatchResult,
     MatchOutcome,
@@ -13,9 +14,16 @@ from app.domain.matching.results import (
     SignalStrength,
     VariantMatchResult,
 )
+from app.domain.normalization.attribute_set import AttributeSet
 from app.domain.normalization.attribute_values import AttributeKey
+from app.domain.normalization.attributes import AttributeRegistry
+from app.domain.normalization.smartphone import SMARTPHONE_REGISTRY
 
 KEY = AttributeKey("storage")
+FAMILY_KEY = build_family_key(AttributeSet(registry=SMARTPHONE_REGISTRY))
+OTHER_FAMILY_KEY = build_family_key(
+    AttributeSet(registry=AttributeRegistry("other.category", ()))
+)
 
 
 def signal(
@@ -44,8 +52,8 @@ def signals_for(outcome: MatchOutcome) -> tuple[MatchSignal, ...]:
 def family_result(outcome: MatchOutcome, *extra: MatchSignal) -> FamilyMatchResult:
     return FamilyMatchResult(
         outcome=outcome,
-        left_family_key=None,
-        right_family_key=None,
+        left_family_key=FAMILY_KEY,
+        right_family_key=FAMILY_KEY,
         signals=signals_for(outcome) + extra,
     )
 
@@ -175,15 +183,15 @@ def test_family_match_requires_supporting_signal():
     assert family_result(MatchOutcome.MATCH).outcome is MatchOutcome.MATCH
 
     with pytest.raises(ValueError, match="SUPPORTS"):
-        FamilyMatchResult(MatchOutcome.MATCH, None, None, ())
+        FamilyMatchResult(MatchOutcome.MATCH, FAMILY_KEY, FAMILY_KEY, ())
 
 
 def test_family_match_rejects_decisive_opposition():
     with pytest.raises(ValueError, match="DECISIVE"):
         FamilyMatchResult(
             MatchOutcome.MATCH,
-            None,
-            None,
+            FAMILY_KEY,
+            FAMILY_KEY,
             (
                 signal(direction=SignalDirection.SUPPORTS),
                 signal(
@@ -198,7 +206,7 @@ def test_family_no_match_requires_opposing_signal():
     assert family_result(MatchOutcome.NO_MATCH)
 
     with pytest.raises(ValueError, match="OPPOSES"):
-        FamilyMatchResult(MatchOutcome.NO_MATCH, None, None, ())
+        FamilyMatchResult(MatchOutcome.NO_MATCH, FAMILY_KEY, FAMILY_KEY, ())
 
 
 def test_family_conflict_requires_both_directions():
@@ -207,8 +215,8 @@ def test_family_conflict_requires_both_directions():
     with pytest.raises(ValueError, match="CONFLICT"):
         FamilyMatchResult(
             MatchOutcome.CONFLICT,
-            None,
-            None,
+            FAMILY_KEY,
+            FAMILY_KEY,
             (signal(direction=SignalDirection.SUPPORTS),),
         )
 
@@ -218,17 +226,17 @@ def test_family_conflict_requires_both_directions():
     [MatchOutcome.POSSIBLE_MATCH, MatchOutcome.INSUFFICIENT_INFORMATION],
 )
 def test_family_uncertain_outcomes_allow_empty_signals(outcome):
-    assert FamilyMatchResult(outcome, None, None, ()).signals == ()
+    assert FamilyMatchResult(outcome, FAMILY_KEY, FAMILY_KEY, ()).signals == ()
 
 
 def test_family_signals_are_sorted_deterministically():
     first = signal(kind=SignalKind.BRAND)
     second = signal(kind=SignalKind.GTIN)
     forward = FamilyMatchResult(
-        MatchOutcome.MATCH, None, None, (first, second, signal())
+        MatchOutcome.MATCH, FAMILY_KEY, FAMILY_KEY, (first, second, signal())
     )
     reverse = FamilyMatchResult(
-        MatchOutcome.MATCH, None, None, (signal(), second, first)
+        MatchOutcome.MATCH, FAMILY_KEY, FAMILY_KEY, (signal(), second, first)
     )
 
     assert forward == reverse
@@ -237,17 +245,40 @@ def test_family_signals_are_sorted_deterministically():
     )
 
 
-def test_family_keys_are_optional_strings():
+def test_family_keys_are_mandatory_family_keys():
     result = FamilyMatchResult(
         MatchOutcome.MATCH,
-        "brand:samsung",
-        None,
+        FAMILY_KEY,
+        OTHER_FAMILY_KEY,
         (signal(),),
     )
-    assert result.left_family_key == "brand:samsung"
 
-    with pytest.raises(ValueError, match="left_family_key"):
-        FamilyMatchResult(MatchOutcome.MATCH, "  ", None, (signal(),))
+    assert result.left_family_key is FAMILY_KEY
+    assert result.right_family_key is OTHER_FAMILY_KEY
+
+    with pytest.raises(TypeError, match="left_family_key"):
+        FamilyMatchResult(
+            MatchOutcome.MATCH,
+            "brand:samsung",
+            FAMILY_KEY,
+            (signal(),),
+        )
+
+    with pytest.raises(TypeError, match="right_family_key"):
+        FamilyMatchResult(
+            MatchOutcome.MATCH,
+            FAMILY_KEY,
+            None,
+            (signal(),),
+        )
+
+
+@pytest.mark.parametrize("outcome", list(MatchOutcome))
+def test_family_keys_are_retained_for_every_outcome(outcome):
+    result = family_result(outcome)
+
+    assert result.left_family_key is FAMILY_KEY
+    assert result.right_family_key is FAMILY_KEY
 
 
 def test_configuration_signal_does_not_satisfy_match():
@@ -260,10 +291,10 @@ def test_configuration_signal_does_not_satisfy_match():
     )
 
     with pytest.raises(ValueError, match="SUPPORTS"):
-        FamilyMatchResult(MatchOutcome.MATCH, None, None, (configuration,))
+        FamilyMatchResult(MatchOutcome.MATCH, FAMILY_KEY, FAMILY_KEY, (configuration,))
 
     result = FamilyMatchResult(
-        MatchOutcome.MATCH, None, None, (configuration, signal())
+        MatchOutcome.MATCH, FAMILY_KEY, FAMILY_KEY, (configuration, signal())
     )
     assert result.configuration_issues == ("identifier-like identity attribute",)
 
@@ -405,8 +436,8 @@ def test_positive_family_outcomes_require_a_variant(family_outcome):
 def test_product_signals_and_explanations_are_combined():
     family = FamilyMatchResult(
         MatchOutcome.MATCH,
-        None,
-        None,
+        FAMILY_KEY,
+        FAMILY_KEY,
         (signal(explanation="family reason"),),
     )
     variant = VariantMatchResult(
