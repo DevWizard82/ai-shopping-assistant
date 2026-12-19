@@ -84,13 +84,13 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
 | Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
 | Alembic migrations | **Implemented** | Initial schema plus wishlist timestamps |
-| Domain primitives | **Implemented (not wired)** | `Money` plus normalization value objects (text, provenance, identifiers, units); no service uses them yet |
+| Domain primitives | **Implemented (not wired)** | `Money` plus normalization values and read models (text, provenance, identifiers, units, attributes, completeness, interpretation, variant view); no service uses them yet |
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
 | AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
 | Expo frontend | **Scaffolded** | Starter template with two tab screens; no shopping UI |
 | Frontend ↔ backend integration | **Planned** | No API client exists in `frontend/src` |
-| Shopping Intelligence | **Planned** | Normalization, matching, FX, import costs, landed cost, reliability and ranking |
+| Shopping Intelligence | **Partial** | Product normalization domain implemented (not wired); matching, FX, import costs, landed cost, reliability and ranking are planned |
 | Roles and admin authorization | **Planned** | Every account currently has the same permissions |
 | Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 
