@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 # Force the test process onto an isolated in-memory database and a throwaway
 # signing key before the application imports its settings.
@@ -21,6 +22,7 @@ from app.cache.service import NullCache
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+from app.repositories import UserRepository
 from tests.helpers import (
     TEST_PASSWORD,
     create_product,
@@ -105,5 +107,15 @@ async def user_b(user_factory) -> tuple[dict, dict[str, str]]:
 
 
 @pytest.fixture
-async def product(client: AsyncClient) -> dict:
-    return await create_product(client)
+async def product(client: AsyncClient, curator_headers) -> dict:
+    return await create_product(client, headers=curator_headers)
+
+
+@pytest.fixture
+async def curator_headers(client, db_session) -> dict[str, str]:
+    email = f"curator-{uuid4()}@example.com"
+    _, headers = await register_and_login(client, email)
+    user = await UserRepository(db_session).get_by_email(email)
+    user.role = "curator"
+    await db_session.commit()
+    return headers

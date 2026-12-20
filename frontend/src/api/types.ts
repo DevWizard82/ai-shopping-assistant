@@ -29,6 +29,7 @@ export interface UserRead {
   email: string;
   full_name: string | null;
   is_active: boolean;
+  role: 'user' | 'curator' | 'admin';
   created_at: string;
   updated_at: string;
 }

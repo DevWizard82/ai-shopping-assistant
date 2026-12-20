@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import CacheDep, get_db
+from app.api.dependencies import CacheDep, CuratorUser, get_db
 from app.schemas.retailer import RetailerCreate, RetailerRead, RetailerUpdate
 from app.services import RetailerService
 
@@ -25,6 +25,7 @@ def get_retailer_service(
 )
 async def create_retailer(
     data: RetailerCreate,
+    current_user: CuratorUser,
     service: Annotated[RetailerService, Depends(get_retailer_service)],
 ):
     return await service.create_retailer(data)
@@ -57,6 +58,7 @@ async def get_retailer(
 async def update_retailer(
     retailer_id: UUID,
     data: RetailerUpdate,
+    current_user: CuratorUser,
     service: Annotated[RetailerService, Depends(get_retailer_service)],
 ):
     return await service.update_retailer(retailer_id, data)
@@ -68,6 +70,7 @@ async def update_retailer(
 )
 async def delete_retailer(
     retailer_id: UUID,
+    current_user: CuratorUser,
     service: Annotated[RetailerService, Depends(get_retailer_service)],
 ):
     await service.delete_retailer(retailer_id)

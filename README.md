@@ -55,8 +55,10 @@ dependencies, configuration and agent-related tables exist, but **no agent logic
 implemented yet**.
 
 The repository also contains an Expo (React Native) frontend under
-[`frontend/`](frontend/). It is currently the Expo starter template: two tab
-screens with no API client, authentication or shopping UI. See the
+[`frontend/`](frontend/). It is a working MVP with five tabs (Discover,
+Catalogue, Sessions, Wishlist, Account), JWT authentication and a typed API
+client for the existing catalogue and user APIs. It does not yet consume the
+normalization, matching or retailer-ingestion endpoints. See the
 [frontend documentation](docs/frontend/README.md).
 
 ### 📚 Documentation
@@ -88,9 +90,9 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
 | AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
-| Expo frontend | **Scaffolded** | Starter template with two tab screens; no shopping UI |
-| Frontend ↔ backend integration | **Planned** | No API client exists in `frontend/src` |
-| Shopping Intelligence | **Partial** | Product normalization and family matching domains implemented (not wired); variant matching, FX, import costs, landed cost, reliability and ranking are planned |
+| Expo frontend | **Implemented (MVP)** | Five tabs with catalogue, sessions, wishlist and account flows; typed API client |
+| Frontend ↔ backend integration | **Partial** | Catalogue, auth, sessions, wishlist and account use real APIs; normalization, matching and retailer ingestion are not surfaced yet |
+| Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion and normalized catalogue read APIs implemented (not yet wired into shopping flows); FX, import costs, landed cost, reliability and ranking are planned |
 | Roles and admin authorization | **Planned** | Every account currently has the same permissions |
 | Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 
@@ -176,7 +178,7 @@ ai-shopping-assistant/
 │   │   └── versions/           # Alembic revisions
 │   └── tests/                  # pytest suite; integration/ targets PostgreSQL + Redis
 ├── docs/                       # Architecture, database, API and security docs
-└── frontend/                   # Expo starter app
+└── frontend/                   # Expo app (five tabs, typed API client)
 ```
 
 ### Technology stack

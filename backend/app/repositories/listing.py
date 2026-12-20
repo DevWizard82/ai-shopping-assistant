@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ProductListing
+from app.models import ProductListing, Retailer
 from app.schemas.listing import ListingCreate, ListingUpdate
 
 
@@ -86,6 +86,23 @@ class ListingRepository:
 
         result = await self.session.execute(statement)
         return result.scalar_one()
+
+    async def get_offers_by_product(
+        self,
+        product_id: UUID,
+        skip: int = 0,
+        limit: int = 20,
+    ) -> list[tuple[ProductListing, Retailer]]:
+        statement = (
+            select(ProductListing, Retailer)
+            .join(Retailer, Retailer.id == ProductListing.retailer_id)
+            .where(ProductListing.product_id == product_id)
+            .order_by(ProductListing.price.asc(), ProductListing.id.asc())
+            .offset(skip)
+            .limit(limit)
+        )
+        rows = (await self.session.execute(statement)).all()
+        return [(row[0], row[1]) for row in rows]
 
     async def create(self, listing_data: ListingCreate) -> ProductListing:
         listing = ProductListing(**listing_data.model_dump())

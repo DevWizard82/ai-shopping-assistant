@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.domain.matching.family_key import FamilyKey
+from app.domain.matching.variant_key import VariantKey
 from app.domain.normalization.attribute_values import AttributeKey
 
 __all__ = [
@@ -188,15 +189,15 @@ def _validate_outcome_signals(
         raise ValueError("CONFLICT requires both SUPPORTS and OPPOSES signals")
 
 
-def _optional_key(value: object, name: str) -> str | None:
-    if value is None:
-        return None
-    return _require_non_empty_str(value, name)
-
-
 def _require_family_key(value: object, name: str) -> FamilyKey:
     if not isinstance(value, FamilyKey):
         raise TypeError(f"{name} must be a FamilyKey")
+    return value
+
+
+def _require_variant_key(value: object, name: str) -> VariantKey:
+    if not isinstance(value, VariantKey):
+        raise TypeError(f"{name} must be a VariantKey")
     return value
 
 
@@ -241,8 +242,8 @@ class VariantMatchResult:
     """Variant-level decision with unresolved attributes and signals."""
 
     outcome: MatchOutcome
-    left_variant_key: str | None
-    right_variant_key: str | None
+    left_variant_key: VariantKey
+    right_variant_key: VariantKey
     signals: tuple[MatchSignal, ...]
     unresolved_attributes: tuple[AttributeKey, ...] = ()
 
@@ -252,12 +253,12 @@ class VariantMatchResult:
         object.__setattr__(
             self,
             "left_variant_key",
-            _optional_key(self.left_variant_key, "left_variant_key"),
+            _require_variant_key(self.left_variant_key, "left_variant_key"),
         )
         object.__setattr__(
             self,
             "right_variant_key",
-            _optional_key(self.right_variant_key, "right_variant_key"),
+            _require_variant_key(self.right_variant_key, "right_variant_key"),
         )
 
         signals = _freeze_signals(self.signals)

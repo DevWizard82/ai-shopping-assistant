@@ -68,19 +68,24 @@ The resulting `User` is exposed to routes as `CurrentUser`.
 
 ## Protected vs public endpoints
 
-| Protected (Bearer token) | Public |
-| --- | --- |
-| `/users/*` | `/health` |
-| `/shopping-sessions/*` | `/auth/register`, `/auth/login` |
-| `/wishlist/*` | `/products/*` |
-| `/shipping-profiles/*` | `/retailers/*` |
-| `/search-results/*` | `/listings/*` |
-| `/agent-runs/*` | `/price-history/*` |
+| Area | Read | Write |
+| --- | --- | --- |
+| Health, auth | `/health` is public | `/auth/register`, `/auth/login` are public |
+| Products, retailers, listings, price history | Public | **Curator/admin** Bearer token |
+| Users | Self only (Bearer) | Self only (Bearer) |
+| Shopping sessions, wishlist, shipping profiles, search results, agent runs | Owner only (Bearer) | Owner only (Bearer) |
+| Normalization | - | Curator/admin |
+| Matching | Any active authenticated user | - |
+| Retailer search | Any active authenticated user | - |
+| Retailer ingestion | - | Curator/admin |
 
-The catalogue and price-history endpoints are public, including their **write**
-operations. This is a deliberate current-stage choice, not a safe production
-configuration. Do not expose the API publicly until roles and write protection
-exist.
+Catalogue and price-history **reads** are public; their **mutations** require a
+curator or admin. User-owned resources require a Bearer token and enforce
+ownership (foreign ids return 404). The retailer search/ingest endpoints also
+require the retailer to have a registered adapter.
+
+This was corrected by P0.1; earlier documentation that described catalogue
+writes as public is obsolete.
 
 ---
 

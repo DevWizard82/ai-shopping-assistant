@@ -136,9 +136,7 @@ async def test_deleted_user_is_removed_and_its_token_is_rejected(
     async with session_factory() as session:
         assert await session.get(User, UUID(user["id"])) is None
 
-    assert (
-        await client.get(SESSION_PATH, headers=headers)
-    ).status_code == 401
+    assert (await client.get(SESSION_PATH, headers=headers)).status_code == 401
 
 
 async def test_deleting_a_session_removes_its_children(
@@ -175,11 +173,16 @@ async def test_deleting_a_session_removes_its_children(
 async def test_wishlist_conflict_rolls_back_and_the_session_stays_usable(
     client: AsyncClient,
     user_a,
+    curator_headers,
     session_factory: async_sessionmaker[AsyncSession],
 ):
     _, headers = user_a
-    first_product = await create_product(client, name="First product")
-    second_product = await create_product(client, name="Second product")
+    first_product = await create_product(
+        client, name="First product", headers=curator_headers
+    )
+    second_product = await create_product(
+        client, name="Second product", headers=curator_headers
+    )
 
     first = await client.post(
         "/api/v1/wishlist/",
@@ -208,13 +211,17 @@ async def test_wishlist_conflict_rolls_back_and_the_session_stays_usable(
 async def test_duplicate_search_result_returns_conflict(
     client: AsyncClient,
     user_a,
+    curator_headers,
 ):
     _, headers = user_a
     session = await _create_session(client, headers)
-    product = await create_product(client, name="Search result product")
+    product = await create_product(
+        client, name="Search result product", headers=curator_headers
+    )
     retailer = await client.post(
         "/api/v1/retailers/",
         json={"name": f"search-retailer-{uuid4()}"},
+        headers=curator_headers,
     )
     listing = await client.post(
         "/api/v1/listings/",
@@ -225,6 +232,7 @@ async def test_duplicate_search_result_returns_conflict(
             "url": "https://example.com/search-result",
             "price": "10.00",
         },
+        headers=curator_headers,
     )
     assert retailer.status_code == 201
     assert listing.status_code == 201

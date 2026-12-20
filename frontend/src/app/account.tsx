@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/basic';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
 import { useTheme } from '@/hooks/use-theme';
 
 type AuthMode = 'login' | 'register';
@@ -51,6 +52,7 @@ export default function AccountScreen() {
     apiBaseUrl,
     setApiBaseUrl,
     resetApiBaseUrl,
+    trustedOrigin,
     health,
     checkHealth,
     isAuthenticated,
@@ -85,6 +87,8 @@ export default function AccountScreen() {
 
   // API settings
   const [urlInput, setUrlInput] = useState(apiBaseUrl);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'danger';
@@ -248,8 +252,27 @@ export default function AccountScreen() {
   };
 
   const handleSaveApiUrl = async () => {
-    setApiBaseUrl(urlInput);
-    await checkHealth(urlInput);
+    setUrlError(null);
+
+    let normalized: string;
+    try {
+      normalized = normalizeApiBaseUrl(urlInput);
+    } catch (err) {
+      setPendingUrl(null);
+      setUrlError(err instanceof Error ? err.message : 'Invalid API URL.');
+      return;
+    }
+
+    const originChanging = apiOrigin(normalized) !== apiOrigin(apiBaseUrl);
+    if (originChanging && pendingUrl !== normalized) {
+      setPendingUrl(normalized);
+      return;
+    }
+
+    await setApiBaseUrl(normalized);
+    setPendingUrl(null);
+    setUrlInput(normalized);
+    await checkHealth(normalized);
   };
 
   return (
@@ -332,7 +355,7 @@ export default function AccountScreen() {
                       icon={
                         <LogOut size={13} color={theme.crimson} strokeWidth={2} />
                       }
-                      onPress={logout}
+                      onPress={() => void logout()}
                     />
                   }
                 />
@@ -573,6 +596,23 @@ export default function AccountScreen() {
               }
               helper="When testing on a phone via Expo Go, replace localhost with your computer's local IP."
             />
+            {urlError ? (
+              <Text style={[styles.healthCopy, { color: theme.crimson }]}>
+                {urlError}
+              </Text>
+            ) : null}
+            {trustedOrigin === null ? (
+              <Banner
+                tone="warning"
+                message={`This API origin is not trusted yet: ${apiOrigin(apiBaseUrl)}. Press Save & ping to review and trust it.`}
+              />
+            ) : null}
+            {pendingUrl ? (
+              <Banner
+                tone="warning"
+                message={`Switch from ${apiOrigin(apiBaseUrl)} to ${apiOrigin(pendingUrl)}? You will be signed out and must sign in again. Press Trust & switch to continue, or Cancel.`}
+              />
+            ) : null}
             {health.data ? (
               <Text style={[styles.healthCopy, { color: theme.emerald }]}>
                 {health.data.service}
@@ -584,17 +624,26 @@ export default function AccountScreen() {
             ) : null}
             <View style={styles.actionRow}>
               <Button
-                label="Save & ping"
+                label={pendingUrl ? 'Trust & switch' : 'Save & ping'}
                 size="sm"
                 onPress={() => void handleSaveApiUrl()}
               />
+              {pendingUrl ? (
+                <Button
+                  label="Cancel"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setPendingUrl(null)}
+                />
+              ) : null}
               <Button
                 label="Reset default"
                 variant="ghost"
                 size="sm"
                 onPress={() => {
-                  resetApiBaseUrl();
-                  void checkHealth('http://localhost:8000/api/v1');
+                  void resetApiBaseUrl().then(() =>
+                    checkHealth('http://localhost:8000/api/v1'),
+                  );
                 }}
               />
             </View>

@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 
+import { apiOrigin } from '@/lib/origin';
+
 export const DEFAULT_API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') ||
   'http://localhost:8000/api/v1';
@@ -52,11 +54,13 @@ export interface RequestOptions {
 
 let currentBaseUrl = DEFAULT_API_BASE_URL;
 let currentToken: string | null = null;
+let currentTokenOrigin: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
 export function configureApiClient(config: {
   baseUrl?: string;
   token?: string | null;
+  tokenOrigin?: string | null;
   onUnauthorized?: (() => void) | null;
 }) {
   if (config.baseUrl !== undefined) {
@@ -64,6 +68,9 @@ export function configureApiClient(config: {
   }
   if (config.token !== undefined) {
     currentToken = config.token;
+  }
+  if (config.tokenOrigin !== undefined) {
+    currentTokenOrigin = config.tokenOrigin;
   }
   if (config.onUnauthorized !== undefined) {
     unauthorizedHandler = config.onUnauthorized;
@@ -98,6 +105,14 @@ export async function apiRequest<T>(
     }
   }
 
+  const requestOrigin = apiOrigin(cleanBase);
+  if (token && currentTokenOrigin !== requestOrigin) {
+    throw new ApiError(
+      'API origin changed; sign in again before sending authenticated requests.',
+      0,
+    );
+  }
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
@@ -115,6 +130,9 @@ export async function apiRequest<T>(
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      // Never follow a redirect with an Authorization header attached.
+      // React Native may ignore this option; a 3xx is then rejected below.
+      redirect: 'error',
     });
   } catch (err) {
     const corsHint =
@@ -145,6 +163,10 @@ export async function apiRequest<T>(
     } catch {
       payload = null;
     }
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new ApiError('API redirected; refusing to forward credentials.', response.status);
   }
 
   if (!response.ok) {

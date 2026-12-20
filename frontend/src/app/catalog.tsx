@@ -50,7 +50,7 @@ type CatalogTab = 'products' | 'listings' | 'retailers';
 
 export default function CatalogScreen() {
   const theme = useTheme();
-  const { apiBaseUrl, isAuthenticated } = useApp();
+  const { apiBaseUrl, isAuthenticated, canManageCatalogue } = useApp();
 
   const [tab, setTab] = useState<CatalogTab>('products');
   const [filterText, setFilterText] = useState('');
@@ -207,7 +207,20 @@ export default function CatalogScreen() {
     void loadAll();
   }, [loadAll, apiBaseUrl]);
 
+  const requireCatalogueAccess = useCallback(() => {
+    if (!canManageCatalogue) {
+      setFeedback({
+        tone: 'danger',
+        message: 'Curator or admin access is required to modify the catalogue.',
+      });
+      return false;
+    }
+    return true;
+  }, [canManageCatalogue]);
+
   const handleCreateProduct = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (prodName.trim().length < 2) {
       setFeedback({ tone: 'danger', message: 'Product name must be at least 2 characters.' });
       return;
@@ -241,6 +254,8 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteProduct = async (productId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await productsApi.remove(productId);
@@ -305,6 +320,8 @@ export default function CatalogScreen() {
   };
 
   const handleCreateRetailer = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (retName.trim().length < 2) {
       setFeedback({ tone: 'danger', message: 'Retailer name must be at least 2 characters.' });
       return;
@@ -335,6 +352,8 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteRetailer = async (retailerId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await retailersApi.remove(retailerId);
@@ -349,6 +368,8 @@ export default function CatalogScreen() {
   };
 
   const handleCreateListing = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (!listProductId || !listRetailerId) {
       setFeedback({
         tone: 'danger',
@@ -397,6 +418,8 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteListing = async (listingId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await listingsApi.remove(listingId);
@@ -434,6 +457,8 @@ export default function CatalogScreen() {
   };
 
   const handleRecordPrice = async (listingId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     if (!newPricePoint.trim()) return;
     setSubmitting(true);
     setFeedback(null);
@@ -470,6 +495,7 @@ export default function CatalogScreen() {
           : 'Add retailer';
 
   const handleToggleAdd = () => {
+    if (!requireCatalogueAccess()) return;
     if (tab === 'products') setShowProductForm((v) => !v);
     else if (tab === 'listings') setShowListingForm((v) => !v);
     else setShowRetailerForm((v) => !v);
@@ -482,12 +508,20 @@ export default function CatalogScreen() {
       refreshing={loading}
       onRefresh={() => void loadAll()}
       rightAction={
-        <Button
-          label={activeAddLabel}
-          icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.2} />}
-          onPress={handleToggleAdd}
-        />
+        canManageCatalogue ? (
+          <Button
+            label={activeAddLabel}
+            icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.2} />}
+            onPress={handleToggleAdd}
+          />
+        ) : undefined
       }>
+      {!canManageCatalogue ? (
+        <Banner
+          tone="warning"
+          message="Read-only mode: curator or admin access is required to modify the catalogue."
+        />
+      ) : null}
       {feedback ? (
         <Banner
           tone={feedback.tone}

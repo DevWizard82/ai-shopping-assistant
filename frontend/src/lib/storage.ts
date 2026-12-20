@@ -1,44 +1,55 @@
-const memoryStore = new Map<string, string>();
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
-function hasWebStorage(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
-  } catch {
-    return false;
-  }
-}
+import {
+  type AsyncKeyValueStore,
+  MemoryAuthStorage,
+  SecureAuthStorage,
+  ValueStorage,
+} from '@/lib/auth-storage';
 
-export const storage = {
-  getItem(key: string): string | null {
-    if (hasWebStorage()) {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return memoryStore.get(key) ?? null;
-      }
-    }
-    return memoryStore.get(key) ?? null;
-  },
+const secureStore: AsyncKeyValueStore = {
+  getItemAsync: (key) => SecureStore.getItemAsync(key),
+  setItemAsync: (key, value) => SecureStore.setItemAsync(key, value),
+  deleteItemAsync: (key) => SecureStore.deleteItemAsync(key),
+};
 
-  setItem(key: string, value: string): void {
-    memoryStore.set(key, value);
-    if (hasWebStorage()) {
-      try {
-        window.localStorage.setItem(key, value);
-      } catch {
-        // Ignore storage quota / privacy mode errors
-      }
+// The API URL is not a secret; on web it may persist so the user keeps their
+// chosen backend after a reload. The token never uses this store on web.
+const webUrlStore: AsyncKeyValueStore = {
+  async getItemAsync(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
     }
   },
-
-  removeItem(key: string): void {
-    memoryStore.delete(key);
-    if (hasWebStorage()) {
-      try {
-        window.localStorage.removeItem(key);
-      } catch {
-        // Ignore storage errors
-      }
+  async setItemAsync(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Storage can be unavailable in private modes; the URL is best-effort.
+    }
+  },
+  async deleteItemAsync(key) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage errors.
     }
   },
 };
+
+/**
+ * Native: the token lives in expo-secure-store.
+ * Web: the token lives in memory only; a reload requires signing in again.
+ */
+export const authStorage =
+  Platform.OS === 'web'
+    ? new MemoryAuthStorage()
+    : new SecureAuthStorage(secureStore);
+
+export const apiUrlStorage = new ValueStorage(
+  Platform.OS === 'web' ? webUrlStore : secureStore,
+  'aisa_api_base_url',
+);

@@ -31,6 +31,7 @@ erDiagram
         boolean is_active "not null, ORM default true"
         timestamptz created_at "not null, server default now()"
         timestamptz updated_at "not null, server default now()"
+        varchar role "20, not null, server default user"
     }
 
     RETAILERS {
@@ -41,6 +42,7 @@ erDiagram
         boolean is_active "not null, ORM default true"
         timestamptz created_at "not null, server default now()"
         timestamptz updated_at "not null, server default now()"
+        varchar adapter_slug "50, nullable"
     }
 
     PRODUCTS {
@@ -53,6 +55,14 @@ erDiagram
         json attributes "not null, ORM default dict"
         timestamptz created_at "not null, server default now()"
         timestamptz updated_at "not null, server default now()"
+        varchar status "20, not null, server default active"
+        text normalized_name "nullable"
+        varchar normalized_brand "150, nullable"
+        varchar manufacturer "150, nullable"
+        varchar normalization_version "20, nullable"
+        bigint normalization_rules_rank "not null, default 0"
+        bigint normalization_generation "not null, default 0"
+        timestamptz normalized_at "nullable"
     }
 
     PRODUCT_LISTINGS {
@@ -70,6 +80,7 @@ erDiagram
         timestamptz last_checked_at "nullable"
         timestamptz created_at "not null, server default now()"
         timestamptz updated_at "not null, server default now()"
+        varchar url_key "64, nullable"
     }
 
     PRICE_HISTORY {
@@ -139,6 +150,131 @@ erDiagram
         timestamptz finished_at "nullable"
     }
 
+    PRODUCT_ATTRIBUTE_EVIDENCE {
+        uuid id PK
+        uuid product_id FK "not null"
+        varchar attribute_key "150, not null"
+        uuid listing_id FK "nullable"
+        varchar payload_kind "20, not null"
+        varchar state "20, not null"
+        varchar source_kind "30, not null"
+        varchar source_field "150, not null"
+        integer text_span_start "nullable"
+        integer text_span_end "nullable"
+        jsonb raw_text "not null"
+        jsonb canonical_values "nullable"
+        boolean is_complete "nullable"
+        text invalid_reason "nullable"
+        varchar codec_version "10, not null"
+        varchar normalization_version "20, not null"
+        bigint last_generation "nullable"
+        varchar evidence_hash "64, not null"
+        timestamptz observed_at "not null"
+        timestamptz superseded_at "nullable"
+    }
+
+    PRODUCT_IDENTIFIERS {
+        uuid id PK
+        uuid product_id FK "not null"
+        varchar scheme "20, not null"
+        varchar value "64, not null"
+        varchar original_value "255, not null"
+        varchar role "20, nullable"
+        varchar manufacturer_scope "150, nullable"
+        boolean is_valid "not null"
+        varchar normalization_version "20, not null"
+        bigint last_generation "nullable"
+        timestamptz created_at "not null"
+        timestamptz updated_at "not null"
+    }
+
+    PRODUCT_IDENTIFIER_EVIDENCE {
+        uuid id PK
+        uuid identifier_id FK "not null"
+        varchar state "20, not null"
+        varchar source_kind "30, not null"
+        varchar source_field "150, not null"
+        uuid listing_id FK "nullable"
+        integer text_span_start "nullable"
+        integer text_span_end "nullable"
+        text raw_text "nullable"
+        varchar codec_version "10, not null"
+        varchar evidence_hash "64, not null"
+        bigint generation "nullable"
+        timestamptz observed_at "not null"
+        timestamptz superseded_at "nullable"
+    }
+
+    PRODUCT_IDENTIFIER_OBSERVATIONS {
+        uuid id PK
+        uuid product_id FK "not null"
+        uuid listing_id FK "nullable"
+        varchar scheme "20, not null"
+        varchar original_value "255, not null"
+        text reason "not null"
+        varchar source_kind "30, not null"
+        varchar source_field "150, not null"
+        integer text_span_start "nullable"
+        integer text_span_end "nullable"
+        varchar normalization_version "20, not null"
+        bigint generation "not null"
+        varchar observation_hash "64, not null"
+        timestamptz observed_at "not null"
+    }
+
+    RETAILER_OBSERVATIONS {
+        uuid id PK
+        uuid retailer_id FK "not null"
+        varchar source_kind "30, not null"
+        varchar source_url "1000, not null"
+        varchar url_key "64, not null"
+        varchar retailer_external_id "255, nullable"
+        timestamptz observed_at "not null"
+        timestamptz fetched_at "not null"
+        timestamptz last_seen_at "not null"
+        varchar status "20, not null"
+        varchar content_hash "64, not null"
+        jsonb raw_payload "nullable"
+        integer payload_size_bytes "not null"
+        timestamptz raw_payload_expires_at "nullable"
+        text extraction_error "nullable"
+    }
+
+    INGESTION_ATTEMPTS {
+        uuid id PK
+        uuid observation_id FK "not null"
+        varchar processor_version "50, not null"
+        varchar status "20, not null"
+        jsonb extracted "nullable"
+        jsonb field_status "nullable"
+        varchar content_fingerprint "64, nullable"
+        text error "nullable"
+        timestamptz started_at "nullable"
+        timestamptz finished_at "nullable"
+        timestamptz created_at "not null"
+        timestamptz updated_at "not null"
+        varchar worker_token "64, nullable"
+        timestamptz lease_expires_at "nullable"
+        bigint claim_generation "not null"
+        varchar stage "20, not null"
+        boolean normalization_completed "not null"
+    }
+
+    LISTING_INGESTION_DECISIONS {
+        uuid id PK
+        uuid attempt_id FK "not null, unique"
+        uuid listing_id FK "nullable"
+        uuid product_id FK "nullable"
+        varchar outcome "30, not null"
+        varchar family_outcome "30, nullable"
+        varchar variant_outcome "30, nullable"
+        varchar relation "40, nullable"
+        text explanation "nullable"
+        jsonb signals "not null"
+        timestamptz created_at "not null"
+        timestamptz updated_at "not null"
+    }
+
     USERS |o--o{ SHOPPING_SESSIONS : "user_id ON DELETE SET NULL"
     USERS ||--o{ WISHLIST_ITEMS : "user_id ON DELETE CASCADE"
     USERS ||--o{ SHIPPING_PROFILES : "user_id ON DELETE CASCADE"
@@ -149,6 +285,18 @@ erDiagram
     PRODUCT_LISTINGS |o--o{ SEARCH_RESULTS : "listing_id ON DELETE SET NULL"
     SHOPPING_SESSIONS ||--o{ SEARCH_RESULTS : "session_id ON DELETE CASCADE"
     SHOPPING_SESSIONS ||--o{ AGENT_RUNS : "session_id ON DELETE CASCADE"
+    PRODUCTS ||--o{ PRODUCT_ATTRIBUTE_EVIDENCE : "product_id ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ PRODUCT_ATTRIBUTE_EVIDENCE : "listing_id ON DELETE SET NULL"
+    PRODUCTS ||--o{ PRODUCT_IDENTIFIERS : "product_id ON DELETE CASCADE"
+    PRODUCT_IDENTIFIERS ||--o{ PRODUCT_IDENTIFIER_EVIDENCE : "identifier_id ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ PRODUCT_IDENTIFIER_EVIDENCE : "listing_id ON DELETE SET NULL"
+    PRODUCTS ||--o{ PRODUCT_IDENTIFIER_OBSERVATIONS : "product_id ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ PRODUCT_IDENTIFIER_OBSERVATIONS : "listing_id ON DELETE SET NULL"
+    RETAILERS ||--o{ RETAILER_OBSERVATIONS : "retailer_id ON DELETE RESTRICT"
+    RETAILER_OBSERVATIONS ||--o{ INGESTION_ATTEMPTS : "observation_id ON DELETE CASCADE"
+    INGESTION_ATTEMPTS ||--o| LISTING_INGESTION_DECISIONS : "attempt_id unique ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ LISTING_INGESTION_DECISIONS : "listing_id ON DELETE SET NULL"
+    PRODUCTS |o--o{ LISTING_INGESTION_DECISIONS : "product_id ON DELETE SET NULL"
 ```
 
 There are **no one-to-one relationships** and no association table without a
@@ -185,6 +333,25 @@ apply to a delete that bypasses the ORM (for example raw SQL). In turn, deleting
 session deletes its search results and agent runs.
 
 ---
+
+### Normalization and ingestion relationships
+
+Verified from the A2.6-A2.7 models and migrations:
+
+| Parent | Child | FK | Nullable | ON DELETE | ORM cascade |
+| --- | --- | --- | --- | --- | --- |
+| products | product_attribute_evidence | product_id | no | CASCADE | delete-orphan |
+| product_listings | product_attribute_evidence | listing_id | yes | SET NULL | - |
+| products | product_identifiers | product_id | no | CASCADE | delete-orphan |
+| product_identifiers | product_identifier_evidence | identifier_id | no | CASCADE | delete-orphan |
+| product_listings | product_identifier_evidence | listing_id | yes | SET NULL | - |
+| products | product_identifier_observations | product_id | no | CASCADE | - |
+| product_listings | product_identifier_observations | listing_id | yes | SET NULL | - |
+| retailers | retailer_observations | retailer_id | no | RESTRICT | - |
+| retailer_observations | ingestion_attempts | observation_id | no | CASCADE | - |
+| ingestion_attempts | listing_ingestion_decisions | attempt_id | no | CASCADE | - |
+| product_listings | listing_ingestion_decisions | listing_id | yes | SET NULL | - |
+| products | listing_ingestion_decisions | product_id | yes | SET NULL | - |
 
 ## Table reference
 
@@ -375,6 +542,42 @@ CRUD API only.
 
 ---
 
+### Changed columns on existing tables
+
+- `users.role`: `varchar(20)`, not null, default `user`; CHECK `user|curator|admin`.
+- `retailers.adapter_slug`: `varchar(50)`, nullable; application registry slug (no FK).
+- `products.status`: `varchar(20)`, not null, default `active`; CHECK `active|provisional`.
+- `products.normalized_*`, `manufacturer`, `normalization_version`, `normalization_rules_rank`, `normalization_generation`, `normalized_at`: derived normalization summary.
+- `product_listings.url_key`: `varchar(64)`, nullable; partial unique `(retailer_id, url_key) WHERE external_id IS NULL`.
+
+### `product_attribute_evidence`
+
+Purpose: append-only provenance for attribute observations. Columns: product/listing references, attribute key, payload kind, evidence state, source kind/field/span, `raw_text` (JSON array for valid, string for invalid), `canonical_values`, `is_complete` or `invalid_reason`, codec/normalization versions, `last_generation`, `evidence_hash`, timestamps, `superseded_at`. Unique `(product_id, evidence_hash)`. Not a canonical attribute table: `AttributeSet` is reconstructed at read time.
+
+### `product_identifiers`
+
+Purpose: GTIN/MPN claims. Columns: product, scheme, canonical value, original value, GTIN role or MPN manufacturer scope, syntax validity, normalization version, `last_generation`. Partial unique indexes per scheme/role/scope. No cross-product uniqueness, so conflicting claims remain storable.
+
+### `product_identifier_evidence`
+
+Purpose: append-only evidence for a claim. Columns: claim reference, state, source, listing, span, raw text, codec version, evidence hash, generation, timestamps, manual `superseded_at`. Unique `(identifier_id, evidence_hash)`.
+
+### `product_identifier_observations`
+
+Purpose: rejected identifier observations (never claims). Columns: product/listing, scheme, original value, reason, source, span, normalization version, generation, observation hash. Unique `(product_id, observation_hash)`.
+
+### `retailer_observations`
+
+Purpose: distinct fetched retailer content. Columns: retailer, source kind/url, `url_key`, retailer external id, observed/fetched/last-seen timestamps, status, `content_hash`, bounded `raw_payload`, payload size, payload expiry, safe extraction error. Unique `(retailer_id, content_hash)`.
+
+### `ingestion_attempts`
+
+Purpose: one processing attempt per observation and processor version. Columns: observation, processor version, status, extracted/field-status JSON, content fingerprint, error, timestamps, worker token, lease expiry, claim generation, saga stage, normalization-completed flag. Unique `(observation_id, processor_version)`.
+
+### `listing_ingestion_decisions`
+
+Purpose: the single association decision per attempt. Columns: attempt (unique), listing/product references, outcome, family/variant outcomes, relation, explanation, bounded `signals` JSON, timestamps.
+
 ## Design and consistency
 
 ### PostgreSQL as source of truth
@@ -399,8 +602,13 @@ treats Redis as authoritative.
 ### Alembic
 
 - `backend/migrations/env.py` imports `app.models` and reads `DATABASE_URL`.
-- Revisions: `af73c2d9369c` (initial 10-table schema) → `b1f4c7a29d10` (wishlist
-  timestamps). Head: `b1f4c7a29d10`.
+- Revision chain: `af73c2d9369c` (initial catalogue) → `b1f4c7a29d10`
+  (wishlist timestamps) → `c3f8a1d92b47` (normalization persistence) →
+  `d4a7b2c9e1f3` (rejected identifier observations) → `e5b8c1d4f2a6`
+  (user role) → `f6c2d9a1b4e8` (retailer ingestion persistence) →
+  `g7d3e0b2c5f9` (ingestion attempt leases) → `h8e4f1c3d6a2`
+  (normalization completion) → `i9f5a2d7c4b1` (retailer adapter slug).
+  Head: `i9f5a2d7c4b1`.
 - Compose runs `alembic upgrade head` on every backend start.
 - `compare_type=True` is enabled. Downgrade paths exist but are not covered by
   the test suite.
@@ -443,8 +651,10 @@ Checked against the ORM models and both Alembic revisions:
   `wishlist_items`, `shipping_profiles`, `agent_runs`.
 - Every FK, `ON DELETE` action, unique constraint and index in this document
   comes from the model definitions and the migrations.
-- The only schema change after the initial migration is the wishlist timestamp
-  pair, which matches `TimestampMixin` on `WishlistItem`.
-- **No model/migration discrepancies found at head.** The distinction worth
+- Later revisions add the wishlist timestamps, the A2.6 normalization tables,
+  the A2.7 ingestion tables, the user role and the retailer adapter slug,
+  plus product/listing identity columns. They are additive except for
+  constraint extensions.
+- **No model/migration discrepancies found at head.** The A2.6-A2.7 tables and the extended columns above are included in the complete ERD; the earlier two-revision description now refers to the original catalogue schema only. The distinction worth
   remembering is not a discrepancy but a design fact: ORM-side defaults are not
   present as database defaults.

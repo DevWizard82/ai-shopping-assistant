@@ -14,6 +14,7 @@ from app.domain.matching.results import (
     SignalStrength,
     VariantMatchResult,
 )
+from app.domain.matching.variant_key import build_variant_key
 from app.domain.normalization.attribute_set import AttributeSet
 from app.domain.normalization.attribute_values import AttributeKey
 from app.domain.normalization.attributes import AttributeRegistry
@@ -23,6 +24,11 @@ KEY = AttributeKey("storage")
 FAMILY_KEY = build_family_key(AttributeSet(registry=SMARTPHONE_REGISTRY))
 OTHER_FAMILY_KEY = build_family_key(
     AttributeSet(registry=AttributeRegistry("other.category", ()))
+)
+VARIANT_KEY = build_variant_key(AttributeSet(registry=SMARTPHONE_REGISTRY), FAMILY_KEY)
+OTHER_VARIANT_KEY = build_variant_key(
+    AttributeSet(registry=AttributeRegistry("other.category", ())),
+    OTHER_FAMILY_KEY,
 )
 
 
@@ -61,8 +67,8 @@ def family_result(outcome: MatchOutcome, *extra: MatchSignal) -> FamilyMatchResu
 def variant_result(outcome: MatchOutcome, *extra: MatchSignal) -> VariantMatchResult:
     return VariantMatchResult(
         outcome=outcome,
-        left_variant_key=None,
-        right_variant_key=None,
+        left_variant_key=VARIANT_KEY,
+        right_variant_key=VARIANT_KEY,
         signals=signals_for(outcome) + extra,
     )
 
@@ -306,20 +312,20 @@ def test_variant_match_requires_supporting_signal():
     assert variant_result(MatchOutcome.MATCH)
 
     with pytest.raises(ValueError, match="SUPPORTS"):
-        VariantMatchResult(MatchOutcome.MATCH, None, None, ())
+        VariantMatchResult(MatchOutcome.MATCH, VARIANT_KEY, VARIANT_KEY, ())
 
 
 def test_variant_no_match_requires_opposing_signal():
     with pytest.raises(ValueError, match="OPPOSES"):
-        VariantMatchResult(MatchOutcome.NO_MATCH, None, None, ())
+        VariantMatchResult(MatchOutcome.NO_MATCH, VARIANT_KEY, VARIANT_KEY, ())
 
 
 def test_variant_conflict_requires_both_directions():
     with pytest.raises(ValueError, match="CONFLICT"):
         VariantMatchResult(
             MatchOutcome.CONFLICT,
-            None,
-            None,
+            VARIANT_KEY,
+            VARIANT_KEY,
             (signal(direction=SignalDirection.OPPOSES),),
         )
 
@@ -327,8 +333,8 @@ def test_variant_conflict_requires_both_directions():
 def test_variant_unresolved_attributes_are_sorted_and_unique():
     result = VariantMatchResult(
         MatchOutcome.MATCH,
-        None,
-        None,
+        VARIANT_KEY,
+        VARIANT_KEY,
         (signal(),),
         (AttributeKey("storage"), AttributeKey("ram"), AttributeKey("ram")),
     )
@@ -343,8 +349,8 @@ def test_variant_unresolved_attributes_must_be_attribute_keys():
     with pytest.raises(TypeError, match="AttributeKey"):
         VariantMatchResult(
             MatchOutcome.MATCH,
-            None,
-            None,
+            VARIANT_KEY,
+            VARIANT_KEY,
             (signal(),),
             ("storage",),
         )
@@ -353,13 +359,31 @@ def test_variant_unresolved_attributes_must_be_attribute_keys():
 def test_variant_match_may_carry_unresolved_attributes():
     result = VariantMatchResult(
         MatchOutcome.MATCH,
-        None,
-        None,
+        VARIANT_KEY,
+        VARIANT_KEY,
         (signal(),),
         (KEY,),
     )
 
     assert result.unresolved_attributes == (KEY,)
+
+
+def test_variant_keys_are_mandatory_variant_keys():
+    result = VariantMatchResult(
+        MatchOutcome.MATCH,
+        VARIANT_KEY,
+        OTHER_VARIANT_KEY,
+        (signal(),),
+    )
+
+    assert result.left_variant_key is VARIANT_KEY
+    assert result.right_variant_key is OTHER_VARIANT_KEY
+
+    with pytest.raises(TypeError, match="left_variant_key"):
+        VariantMatchResult(MatchOutcome.MATCH, "key", VARIANT_KEY, (signal(),))
+
+    with pytest.raises(TypeError, match="right_variant_key"):
+        VariantMatchResult(MatchOutcome.MATCH, VARIANT_KEY, None, (signal(),))
 
 
 # --- ProductMatchResult ---------------------------------------------------
@@ -442,8 +466,8 @@ def test_product_signals_and_explanations_are_combined():
     )
     variant = VariantMatchResult(
         MatchOutcome.MATCH,
-        None,
-        None,
+        VARIANT_KEY,
+        VARIANT_KEY,
         (signal(kind=SignalKind.GTIN, explanation="variant reason"),),
     )
 
