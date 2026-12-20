@@ -56,33 +56,33 @@ Redis.
 
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
-| POST | `/products/` | Public | Create a product | `ProductCreate` | `201 ProductRead` | 422 |
+| POST | `/products/` | Curator/admin | Create a product | `ProductCreate` | `201 ProductRead` | 422 |
 | GET | `/products/` | Public | List products (`skip`, `limit`) | — | `200 list[ProductRead]` | 422 |
 | GET | `/products/{product_id}` | Public | Get one product | — | `200 ProductRead` | 404 |
-| PATCH | `/products/{product_id}` | Public | Partially update | `ProductUpdate` | `200 ProductRead` | 404, 422 |
-| DELETE | `/products/{product_id}` | Public | Delete | — | `204` | 404; a product with listings hits the `RESTRICT` FK and is not translated, so it surfaces as a server error |
+| PATCH | `/products/{product_id}` | Curator/admin | Partially update | `ProductUpdate` | `200 ProductRead` | 404, 422 |
+| DELETE | `/products/{product_id}` | Curator/admin | Delete | — | `204` | 404; a product with listings hits the `RESTRICT` FK and is not translated, so it surfaces as a server error |
 
 ### Retailers
 
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
-| POST | `/retailers/` | Public | Create a retailer | `RetailerCreate` | `201 RetailerRead` | 409 duplicate name, 422 |
+| POST | `/retailers/` | Curator/admin | Create a retailer | `RetailerCreate` | `201 RetailerRead` | 409 duplicate name, 422 |
 | GET | `/retailers/` | Public | List (`skip`, `limit`, `active_only` default true) | — | `200 list[RetailerRead]` | 422 |
 | GET | `/retailers/{retailer_id}` | Public | Get one | — | `200 RetailerRead` | 404 |
-| PATCH | `/retailers/{retailer_id}` | Public | Partially update | `RetailerUpdate` | `200 RetailerRead` | 404, 409, 422 |
-| DELETE | `/retailers/{retailer_id}` | Public | Delete | — | `204` | 404, 409 if listings exist |
+| PATCH | `/retailers/{retailer_id}` | Curator/admin | Partially update | `RetailerUpdate` | `200 RetailerRead` | 404, 409, 422 |
+| DELETE | `/retailers/{retailer_id}` | Curator/admin | Delete | — | `204` | 404, 409 if listings exist |
 
 ### Listings
 
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
-| POST | `/listings/` | Public | Create an offer | `ListingCreate` | `201 ListingRead` | 404 product/retailer, 409 duplicate retailer+external_id, 422 |
+| POST | `/listings/` | Curator/admin | Create an offer | `ListingCreate` | `201 ListingRead` | 404 product/retailer, 409 duplicate retailer+external_id, 422 |
 | GET | `/listings/` | Public | List (`skip`, `limit`) | — | `200 list[ListingRead]` | 422 |
 | GET | `/listings/search` | Public | Case-insensitive title/seller search (`q` required, `limit`) | — | `200 list[ListingRead]` | 422 |
 | GET | `/listings/product/{product_id}` | Public | Offers for a product | — | `200 list[ListingRead]` | 404 product |
 | GET | `/listings/{listing_id}` | Public | Get one | — | `200 ListingRead` | 404 |
-| PATCH | `/listings/{listing_id}` | Public | Partially update | `ListingUpdate` | `200 ListingRead` | 404, 422 |
-| DELETE | `/listings/{listing_id}` | Public | Delete (price history cascades) | — | `204` | 404 |
+| PATCH | `/listings/{listing_id}` | Curator/admin | Partially update | `ListingUpdate` | `200 ListingRead` | 404, 422 |
+| DELETE | `/listings/{listing_id}` | Curator/admin | Delete (price history cascades) | — | `204` | 404 |
 
 ### Users
 
@@ -132,10 +132,10 @@ a list of allowed statuses.
 
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
-| POST | `/price-history/` | Public | Record a price point | `PriceHistoryCreate` | `201 PriceHistoryRead` | 404 listing, 422 |
+| POST | `/price-history/` | Curator/admin | Record a price point | `PriceHistoryCreate` | `201 PriceHistoryRead` | 404 listing, 422 |
 | GET | `/price-history/listing/{listing_id}` | Public | History for a listing | — | `200 list[PriceHistoryRead]` | 404 listing |
 | GET | `/price-history/{history_id}` | Public | Get one record | — | `200 PriceHistoryRead` | 404 |
-| DELETE | `/price-history/{history_id}` | Public | Delete a record | — | `204` | 404 |
+| DELETE | `/price-history/{history_id}` | Curator/admin | Delete a record | — | `204` | 404 |
 
 ### Search results
 
@@ -160,6 +160,25 @@ writes runs automatically.
 | DELETE | `/agent-runs/{run_id}` | Bearer | Delete | — | `204` | 404 |
 
 ---
+
+## Intelligence and ingestion endpoints (A2.6-A2.8)
+
+These routes were added after the original catalogue API. Paths are relative to
+`/api/v1`; all require the resources described.
+
+| Method | Path | Auth | Purpose | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| POST | `/products/{product_id}/normalize` | Curator/admin | Normalize one product and activate a generation | none | `NormalizationResultRead` | 401, 403, 404, 409, 422 |
+| POST | `/matching/product` | Any active user | Compare two persisted products | `ProductMatchRequest` | `ProductMatchResultRead` | 401, 404, 422 |
+| POST | `/retailers/{retailer_id}/search` | Any active user | Search a retailer adapter | `RetailerSearchRequest` | `RetailerSearchResponse` | 401, 404, 422, 502 |
+| POST | `/retailers/{retailer_id}/ingest` | Curator/admin | Fetch and ingest selected hits | `RetailerIngestRequest` | `RetailerIngestResponse` | 401, 403, 404, 422 |
+| GET | `/products/{product_id}/normalized` | Public | Normalized attributes, identifiers and metadata | none | `NormalizedProductRead` | 404, 422 |
+| GET | `/products/{product_id}/offers` | Public | Paginated offers with retailer data | `skip`, `limit` | `ProductOffersRead` | 404, 422 |
+
+`GET /products/` additionally accepts optional `category`, `brand`, `status`,
+`retailer_id` and `q` filters while keeping its bare-list response. Retailer
+search/ingest require a configured adapter on the retailer; the production
+adapter registry is currently empty. See [Retailer ingestion](../ingestion/README.md).
 
 ## Schemas
 
@@ -338,6 +357,23 @@ curl -X POST http://localhost:8000/api/v1/price-history/ \
 | 422 | Pydantic/FastAPI validation failure | `{"detail": [ ... ]}` |
 | 500 | Unhandled error, including an untranslated FK violation when deleting a product with listings | FastAPI default |
 
-Catalogue and price-history endpoints are public. This is intentional at the current
-stage but means write access to the catalogue is not protected; do not expose these
-endpoints publicly.
+Catalogue and price-history **reads** are public. **Writes** require an authenticated curator or admin bearer token (P0.1). This is a change from the earlier public-write behavior.
+
+---
+
+## Normalized catalogue reads (A2.8.2.2)
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/products/{product_id}/normalized` | Public | Canonical normalized attributes, safe identifiers and normalization metadata |
+| GET | `/products/{product_id}/offers` | Public | Paginated offers joined with retailer information |
+
+`GET /products/` also accepts optional `category`, `brand`, `status`, `retailer_id` and `q` filters while keeping its existing bare-list response and `skip`/`limit` convention (maximum 100).
+
+Normalized attributes expose the persisted `ValueState` exactly (`explicit`, `extracted`, `manual`, `missing`, `unknown`, `ambiguous`, `conflicting`), the selected canonical values, up to ten distinct candidates (never evidence records), and a truncation flag. Every registered attribute key is present; absent evidence is reported as `missing`.
+
+Identifiers are product-level only: canonical GTIN with role, and canonical MPN with manufacturer scope. Listing-level retailer identifiers are not included in the offers response.
+
+Offers return an envelope `{items, total, skip, limit}` ordered by price then id. Prices are exact decimal strings in their persisted currency (MAD where stored); no conversion or floating point is used.
+
+Both GET endpoints use existing persisted state only: they never normalize, ingest, match or mutate data.

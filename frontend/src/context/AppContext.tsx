@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -18,10 +19,8 @@ import {
   type UserRead,
 } from '@/api';
 import { decodeJwtPayload, isTokenExpired } from '@/lib/jwt';
-import { storage } from '@/lib/storage';
-
-const STORAGE_TOKEN_KEY = 'aisa_access_token';
-const STORAGE_API_URL_KEY = 'aisa_api_base_url';
+import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
+import { apiUrlStorage, authStorage } from '@/lib/storage';
 
 export interface HealthState {
   status: 'idle' | 'checking' | 'online' | 'offline';
@@ -31,12 +30,14 @@ export interface HealthState {
 
 interface AppContextValue {
   apiBaseUrl: string;
-  setApiBaseUrl: (nextUrl: string) => void;
-  resetApiBaseUrl: () => void;
+  trustedOrigin: string | null;
+  setApiBaseUrl: (nextUrl: string) => Promise<void>;
+  resetApiBaseUrl: () => Promise<void>;
   token: string | null;
   userId: string | null;
   user: UserRead | null;
   isAuthenticated: boolean;
+  canManageCatalogue: boolean;
   isBootstrapping: boolean;
   health: HealthState;
   checkHealth: (overrideUrl?: string) => Promise<void>;
@@ -46,7 +47,7 @@ interface AppContextValue {
     password: string,
     fullName?: string,
   ) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: (user: UserRead | null) => void;
 }
@@ -55,9 +56,11 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [apiBaseUrl, setApiBaseUrlState] = useState<string>(DEFAULT_API_BASE_URL);
+  const [trustedOrigin, setTrustedOrigin] = useState<string | null>(
+    apiOrigin(DEFAULT_API_BASE_URL),
+  );
   const [token, setToken] = useState<string | null>(null);
-  const [storageReady, setStorageReady] = useState<boolean>(false);
-
+  const [tokenOrigin, setTokenOrigin] = useState<string | null>(null);
   const [user, setUser] = useState<UserRead | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [health, setHealth] = useState<HealthState>({
@@ -65,40 +68,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     data: null,
     error: null,
   });
+  const bootstrapped = useRef(false);
 
   const userId = useMemo(() => {
     if (!token) return null;
     return decodeJwtPayload(token)?.sub ?? null;
   }, [token]);
 
-  const logout = useCallback(() => {
-    storage.removeItem(STORAGE_TOKEN_KEY);
-    configureApiClient({ token: null });
+  const clearAuth = useCallback(async () => {
+    try {
+      await authStorage.clear();
+    } catch {
+      // Secure deletion failed; memory is still cleared and no plaintext
+      // fallback is used.
+    }
+    configureApiClient({ token: null, tokenOrigin: null });
     setToken(null);
+    setTokenOrigin(null);
     setUser(null);
   }, []);
 
-  useEffect(() => {
-    configureApiClient({
-      baseUrl: apiBaseUrl,
-      token,
-      onUnauthorized: logout,
-    });
-  }, [apiBaseUrl, token, logout]);
-
-  const setApiBaseUrl = useCallback((nextUrl: string) => {
-    const cleaned = nextUrl.trim().replace(/\/+$/, '');
-    if (!cleaned) return;
-    storage.setItem(STORAGE_API_URL_KEY, cleaned);
-    configureApiClient({ baseUrl: cleaned });
-    setApiBaseUrlState(cleaned);
-  }, []);
-
-  const resetApiBaseUrl = useCallback(() => {
-    storage.removeItem(STORAGE_API_URL_KEY);
-    configureApiClient({ baseUrl: DEFAULT_API_BASE_URL });
-    setApiBaseUrlState(DEFAULT_API_BASE_URL);
-  }, []);
+  const logout = useCallback(async () => {
+    await clearAuth();
+  }, [clearAuth]);
 
   const checkHealth = useCallback(
     async (overrideUrl?: string) => {
@@ -126,76 +118,166 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(profile);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        logout();
+        await logout();
       }
     }
   }, [token, userId, logout]);
 
   useEffect(() => {
-    const savedUrl = storage.getItem(STORAGE_API_URL_KEY);
-    if (savedUrl?.trim()) {
-      const cleaned = savedUrl.trim().replace(/\/+$/, '');
-      configureApiClient({ baseUrl: cleaned });
-      setApiBaseUrlState(cleaned);
-    }
-
-    const savedToken = storage.getItem(STORAGE_TOKEN_KEY);
-    if (savedToken) {
-      if (isTokenExpired(savedToken)) {
-        storage.removeItem(STORAGE_TOKEN_KEY);
-      } else {
-        configureApiClient({ token: savedToken });
-        setToken(savedToken);
-      }
-    }
-    setStorageReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!storageReady) return;
+    if (bootstrapped.current) return;
+    bootstrapped.current = true;
     let active = true;
-    async function bootstrap() {
-      configureApiClient({
-        baseUrl: apiBaseUrl,
-        token,
-        onUnauthorized: logout,
-      });
-      await checkHealth(apiBaseUrl);
-      if (token && userId) {
+
+    const bootstrap = async () => {
+      let savedUrl: string | null = null;
+      try {
+        savedUrl = await apiUrlStorage.read();
+      } catch {
+        savedUrl = null;
+      }
+
+      let nextUrl = DEFAULT_API_BASE_URL;
+      if (savedUrl) {
         try {
-          const profile = await usersApi.get(userId);
-          if (active) setUser(profile);
+          nextUrl = normalizeApiBaseUrl(savedUrl);
         } catch {
-          // Ignore bootstrap profile failure (e.g. backend offline)
+          nextUrl = DEFAULT_API_BASE_URL;
         }
       }
+
+      const nextOrigin = apiOrigin(nextUrl);
+      // A previously persisted URL is not automatically trusted unless it is
+      // the built-in local default.
+      const isTrusted = nextOrigin === apiOrigin(DEFAULT_API_BASE_URL);
+
+      if (active) {
+        setApiBaseUrlState(nextUrl);
+        setTrustedOrigin(isTrusted ? nextOrigin : null);
+      }
+
+      configureApiClient({
+        baseUrl: nextUrl,
+        token: null,
+        tokenOrigin: null,
+        onUnauthorized: () => {
+          void logout();
+        },
+      });
+
+      await checkHealth(nextUrl);
+
+      if (isTrusted) {
+        const record = await authStorage.read();
+        if (
+          record &&
+          record.origin === nextOrigin &&
+          !isTokenExpired(record.token)
+        ) {
+          configureApiClient({
+            token: record.token,
+            tokenOrigin: record.origin,
+          });
+          if (active) {
+            setToken(record.token);
+            setTokenOrigin(record.origin);
+          }
+
+          const decoded = decodeJwtPayload(record.token);
+          if (decoded?.sub) {
+            try {
+              const profile = await usersApi.get(decoded.sub);
+              if (active) setUser(profile);
+            } catch {
+              // Profile can be retried; the token stays valid.
+            }
+          }
+        } else if (record) {
+          await authStorage.clear().catch(() => undefined);
+        }
+      }
+
       if (active) setIsBootstrapping(false);
-    }
+    };
+
     void bootstrap();
     return () => {
       active = false;
     };
-  }, [storageReady, apiBaseUrl, token, userId, checkHealth, logout]);
+  }, [checkHealth, logout]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await authApi.login({
-      email: email.trim(),
-      password,
-    });
-    storage.setItem(STORAGE_TOKEN_KEY, res.access_token);
-    configureApiClient({ token: res.access_token });
-    setToken(res.access_token);
+  const setApiBaseUrl = useCallback(
+    async (nextUrl: string) => {
+      const cleaned = normalizeApiBaseUrl(nextUrl);
+      const nextOrigin = apiOrigin(cleaned);
+      const originChanged = nextOrigin !== apiOrigin(apiBaseUrl);
 
-    const decoded = decodeJwtPayload(res.access_token);
-    if (decoded?.sub) {
-      try {
-        const profile = await usersApi.get(decoded.sub);
-        setUser(profile);
-      } catch {
-        // Token is valid even if profile fetch momentarily fails
+      if (originChanged) {
+        await clearAuth();
       }
+
+      await apiUrlStorage.write(cleaned);
+      configureApiClient(
+        originChanged
+          ? { baseUrl: cleaned, token: null, tokenOrigin: null }
+          : { baseUrl: cleaned },
+      );
+      setApiBaseUrlState(cleaned);
+      setTrustedOrigin(nextOrigin);
+    },
+    [apiBaseUrl, clearAuth],
+  );
+
+  const resetApiBaseUrl = useCallback(async () => {
+    const defaultUrl = DEFAULT_API_BASE_URL;
+    const defaultOrigin = apiOrigin(defaultUrl);
+    const originChanged = defaultOrigin !== apiOrigin(apiBaseUrl);
+
+    if (originChanged) {
+      await clearAuth();
     }
-  }, []);
+
+    await apiUrlStorage.clear();
+    configureApiClient(
+      originChanged
+        ? { baseUrl: defaultUrl, token: null, tokenOrigin: null }
+        : { baseUrl: defaultUrl },
+    );
+    setApiBaseUrlState(defaultUrl);
+    setTrustedOrigin(defaultOrigin);
+  }, [apiBaseUrl, clearAuth]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const origin = apiOrigin(apiBaseUrl);
+      if (trustedOrigin !== origin) {
+        throw new Error('Trust this API origin before signing in.');
+      }
+
+      const response = await authApi.login({
+        email: email.trim(),
+        password,
+      });
+      await authStorage.write({ token: response.access_token, origin });
+
+      configureApiClient({
+        token: response.access_token,
+        tokenOrigin: origin,
+      });
+      setToken(response.access_token);
+      setTokenOrigin(origin);
+
+      const decoded = decodeJwtPayload(response.access_token);
+      if (decoded?.sub) {
+        try {
+          const profile = await usersApi.get(decoded.sub);
+          setUser(profile);
+        } catch {
+          // Token is valid even if profile fetch momentarily fails.
+        }
+      }
+    },
+    [apiBaseUrl, trustedOrigin],
+  );
 
   const register = useCallback(
     async (email: string, password: string, fullName?: string) => {
@@ -213,12 +295,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       apiBaseUrl,
+      trustedOrigin,
       setApiBaseUrl,
       resetApiBaseUrl,
       token,
       userId,
       user,
-      isAuthenticated: Boolean(token),
+      isAuthenticated:
+        Boolean(token) &&
+        tokenOrigin !== null &&
+        tokenOrigin === apiOrigin(apiBaseUrl),
+      canManageCatalogue:
+        user?.role === 'curator' || user?.role === 'admin',
       isBootstrapping,
       health,
       checkHealth,
@@ -230,9 +318,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       apiBaseUrl,
+      trustedOrigin,
       setApiBaseUrl,
       resetApiBaseUrl,
       token,
+      tokenOrigin,
       userId,
       user,
       isBootstrapping,

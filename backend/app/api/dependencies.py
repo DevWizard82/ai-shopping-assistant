@@ -2,12 +2,14 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.cache.service import CacheService
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.roles import UserRole
 from app.core.security import decode_access_token
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
+from app.integrations.retailer import DEFAULT_ADAPTER_REGISTRY, AdapterRegistry
 from app.models import User
 from app.repositories import UserRepository
 
@@ -36,17 +38,66 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def require_role(*roles: UserRole):
+    """Build a dependency requiring one of ``roles``.
+
+    Authentication stays in ``get_current_user``: missing or invalid
+    credentials are 401, while an authenticated user without the role is 403.
+    """
+    allowed = frozenset(UserRole(role) for role in roles)
+    if not allowed:
+        raise ValueError("require_role needs at least one role")
+
+    async def dependency(current_user: CurrentUser) -> User:
+        try:
+            actual = UserRole(current_user.role)
+        except ValueError as exc:
+            raise ForbiddenError("Insufficient permissions") from exc
+
+        if actual not in allowed:
+            raise ForbiddenError("Insufficient permissions")
+        return current_user
+
+    return dependency
+
+
+CuratorUser = Annotated[
+    User,
+    Depends(require_role(UserRole.CURATOR, UserRole.ADMIN)),
+]
+AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
+
+
 async def get_cache(request: Request) -> CacheService:
     return request.app.state.cache
 
 
+async def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    return AsyncSessionLocal
+
+
+async def get_adapter_registry() -> AdapterRegistry:
+    return DEFAULT_ADAPTER_REGISTRY
+
+
 CacheDep = Annotated[CacheService, Depends(get_cache)]
+SessionFactoryDep = Annotated[
+    async_sessionmaker[AsyncSession], Depends(get_session_factory)
+]
+AdapterRegistryDep = Annotated[AdapterRegistry, Depends(get_adapter_registry)]
 
 __all__ = [
+    "AdapterRegistryDep",
+    "AdminUser",
     "CacheDep",
+    "CuratorUser",
     "CurrentUser",
+    "SessionFactoryDep",
     "bearer_scheme",
+    "get_adapter_registry",
     "get_cache",
     "get_current_user",
     "get_db",
+    "get_session_factory",
+    "require_role",
 ]

@@ -16,6 +16,7 @@ from app.domain.matching.policy import (
     RegistryCompatibility,
     VariantDiscriminatorPolicy,
 )
+from app.domain.matching.product import match_product
 from app.domain.matching.results import (
     FamilyMatchResult,
     MatchOutcome,
@@ -32,6 +33,8 @@ from app.domain.matching.signals import (
     build_family_signals,
     build_variant_signals,
 )
+from app.domain.matching.variant import match_variant
+from app.domain.matching.variant_key import VariantKey, build_variant_key
 
 __all__ = [
     "BoundDiscriminatorPolicy",
@@ -51,11 +54,15 @@ __all__ = [
     "SignalKind",
     "SignalStrength",
     "VariantDiscriminatorPolicy",
+    "VariantKey",
     "VariantMatchResult",
     "build_family_key",
     "build_family_signals",
+    "build_variant_key",
     "build_variant_signals",
     "compare_family_keys",
     "match_family",
+    "match_product",
+    "match_variant",
     "same_resolved_components",
 ]

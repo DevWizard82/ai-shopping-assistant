@@ -14,8 +14,11 @@ from app.api.routes import (
     auth,
     health,
     listings,
+    matching,
+    normalization,
     price_history,
     products,
+    retailer_integration,
     retailers,
     search_result,
     shipping,
@@ -112,7 +115,22 @@ prefix = settings.api_v1_prefix
 app.include_router(health.router, prefix=prefix, tags=["Health"])
 app.include_router(auth.router, prefix=f"{prefix}/auth", tags=["Authentication"])
 app.include_router(products.router, prefix=f"{prefix}/products", tags=["Products"])
+app.include_router(
+    normalization.router,
+    prefix=f"{prefix}/products",
+    tags=["Normalization"],
+)
+app.include_router(
+    matching.router,
+    prefix=f"{prefix}/matching",
+    tags=["Matching"],
+)
 app.include_router(retailers.router, prefix=f"{prefix}/retailers", tags=["Retailers"])
+app.include_router(
+    retailer_integration.router,
+    prefix=f"{prefix}/retailers",
+    tags=["Retailer Integration"],
+)
 app.include_router(listings.router, prefix=f"{prefix}/listings", tags=["Listings"])
 app.include_router(users.router, prefix=f"{prefix}/users", tags=["Users"])
 app.include_router(

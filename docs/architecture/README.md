@@ -1,8 +1,8 @@
 # Application architecture
 
-Status: **Implemented** for the backend, database and infrastructure described
-here; the Expo frontend is **Scaffolded** and the AI agent layer is
-**Scaffolded**. Details are labeled throughout.
+Status: **Implemented** for the backend, database, infrastructure and the
+Expo frontend MVP described here; the AI agent layer is **Scaffolded**.
+Details are labeled throughout.
 
 - [System overview](#system-overview)
 - [Backend architecture](#backend-architecture)
@@ -16,9 +16,9 @@ here; the Expo frontend is **Scaffolded** and the AI agent layer is
 ```mermaid
 flowchart LR
     subgraph Client["Client"]
-        Expo["Expo / React Native app<br/>Home + Explore tabs"]
-        NoApi["API client<br/>NOT IMPLEMENTED"]
-        Expo -.-> NoApi
+        Expo["Expo app<br/>5 tabs + typed API client"]
+        Auth["JWT auth<br/>SecureStore native / memory web"]
+        Expo --> Auth
     end
 
     subgraph Backend["FastAPI backend - backend/app"]
@@ -46,7 +46,7 @@ flowchart LR
         Integrations["app/integrations<br/>EMPTY"]
     end
 
-    NoApi -.->|"no HTTP calls exist today"| Routes
+    Expo -->|"JSON over HTTP"| Routes
     Main --> Routes
     Routes --> Schemas
     Routes --> Deps
@@ -73,7 +73,7 @@ Current responsibilities:
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Expo app | Two starter tab screens, theming, no shopping UI | Scaffolded |
+| Expo app | Five tabs (Discover, Catalogue, Sessions, Wishlist, Account), typed API client, JWT auth | Implemented (MVP) |
 | API routes | HTTP contracts for 12 resource groups | Implemented |
 | Pydantic schemas | Request validation and response serialization | Implemented |
 | Services | Business rules, ownership checks, transactions, cache | Implemented |
@@ -215,50 +215,67 @@ and validation, completeness reporting, multi-value interpretation and the
 variant-signature view). None of it is imported by a service yet. See
 [Domain documentation](../domain/README.md).
 
-The matching subpackage (`app/domain/matching/`) adds the family matching engine,
-`match_family`, with the frozen F1–F16 decision precedence and a
-`FamilyMatchResult` that requires both `FamilyKey` values. Variant matching and
-`VariantKey` are not implemented.
+The matching subpackage (`app/domain/matching/`) provides the family engine
+(`match_family`, frozen F1–F16), the variant engine (`match_variant`, V1–V21,
+`VariantKey`) and product orchestration (`match_product`,
+`ProductMatchResult`/`OverallRelation`). Policies, keys and results are
+documented in [Matching documentation](../matching/README.md).
+Candidate discovery and bounded matching are integrated into ingestion T2
+(A2.8.1), and the normalized catalogue read projection exposes persisted
+attributes and offers through `GET /products/{id}/normalized` and
+`GET /products/{id}/offers` (A2.8.2).
+
+The retailer-ingestion pipeline (adapter registry, ingestion saga, leases,
+persistence and retailer API) is documented in
+[Retailer ingestion](../ingestion/README.md).
 
 ---
 
 ## Frontend/backend interaction
 
-### Current state: no integration
+### Implemented integration
 
-The Expo app is the stock starter template:
+The Expo Router app in `frontend/src` has five tabs - Discover, Catalogue,
+Sessions, Wishlist and Account - plus a typed API client
+(`src/api/client.ts`, `endpoints.ts`, `types.ts`) that calls the FastAPI
+catalogue, authentication and user-owned resource endpoints over JSON/HTTP.
 
-- It has two tab screens, `src/app/index.tsx` (Home) and `src/app/explore.tsx`
-  (Explore), plus `src/app/_layout.tsx` for the tab navigator.
-- It has **no API client**, no `fetch` calls, no base URL configuration, no
-  authentication storage and no shopping screens.
-- It does not call the FastAPI backend at all.
+- The API base URL defaults to `http://localhost:8000/api/v1` and can be
+  overridden by `EXPO_PUBLIC_API_URL` or the Account screen.
+- Requests attach a bearer token when authenticated; FastAPI `detail` errors
+  become `ApiError`; a 401 logs the user out.
+- `AppContext` holds token, user, API origin and health state.
+- Native tokens use `expo-secure-store`; web tokens are memory-only, so a
+  browser reload requires signing in again.
+- The API origin must be explicitly trusted, and a token is bound to the origin
+  it authenticated against; changing origin clears authentication first.
+- The app does **not** yet call the normalization, matching or
+  retailer-ingestion endpoints, and no normalized/candidate UI exists.
 
-See [Frontend documentation](../frontend/README.md) for the full structure.
+See [Frontend documentation](../frontend/README.md).
 
-### Illustrative planned workflow (NOT implemented)
-
-The sequence below shows how a future integration could look. It is a design
-sketch, not a description of current behavior.
+### Implemented interaction: catalogue load
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant U as User
-    participant App as Expo screen
+    participant App as Discover screen
+    participant C as API client
     participant API as FastAPI
     participant DB as PostgreSQL
 
-    U->>App: enter a shopping query
-    Note over App,API: PLANNED - no API client exists today
-    App-->>API: POST /api/v1/shopping-sessions
-    API->>DB: persist ShoppingSession
-    API-->>App: 201 ShoppingSessionRead
-    App-->>U: render the session
-    Note over App,API: Authentication would use a Bearer token
+    U->>App: open Discover
+    App->>C: GET /products/ (skip, limit)
+    C->>API: HTTP request with optional Bearer token
+    API->>DB: SELECT products
+    DB-->>API: rows
+    API-->>C: 200 list[ProductRead]
+    C-->>App: typed products
+    App-->>U: render catalogue and offers
 ```
 
-For a real (backend-only) interaction, see the [API documentation](../api/README.md).
+For endpoint details see the [API documentation](../api/README.md).
 
 ---
 

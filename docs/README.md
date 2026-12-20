@@ -28,6 +28,8 @@ resources (**Implemented**, optional); the Expo app exists but has no API client
 | --- | --- |
 | [Architecture](architecture/README.md) | System overview, backend layering and request lifecycle, frontend/backend interaction, Docker infrastructure |
 | [Domain](domain/README.md) | Normalization value objects, provenance, text, identifiers, units and conversion |
+| [Matching](matching/README.md) | Family, variant and product matching pipeline, keys, outcomes and API examples |
+| [Retailer ingestion](ingestion/README.md) | Adapters, ingestion saga, leases, persistence and retailer API |
 | [Database](database/README.md) | Complete ERD, per-table reference, schema design and consistency notes |
 | [API](api/README.md) | Every registered endpoint, authentication, request/response schemas, errors |
 | [Security](security/README.md) | Authentication, authorization, ownership rules, secrets and limitations |

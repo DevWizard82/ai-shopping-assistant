@@ -295,11 +295,13 @@ async def test_redis_invalidation_failure_does_not_fail_write():
     session.commit.assert_awaited_once()
 
 
-async def test_product_api_uses_cache_dependency(client):
+async def test_product_api_uses_cache_dependency(client, curator_headers):
     fake = FakeCache()
     app.dependency_overrides[get_cache] = lambda: fake
 
-    created = await client.post("/api/v1/products/", json={"name": "Kettle"})
+    created = await client.post(
+        "/api/v1/products/", json={"name": "Kettle"}, headers=curator_headers
+    )
     assert created.status_code == 201
 
     first = await client.get("/api/v1/products/")
@@ -311,8 +313,10 @@ async def test_product_api_uses_cache_dependency(client):
     assert set(second.json()[0]) == set(ProductRead.model_fields)
 
 
-async def test_product_api_works_with_null_cache(client):
-    created = await client.post("/api/v1/products/", json={"name": "Kettle"})
+async def test_product_api_works_with_null_cache(client, curator_headers):
+    created = await client.post(
+        "/api/v1/products/", json={"name": "Kettle"}, headers=curator_headers
+    )
     assert created.status_code == 201
     product = created.json()
 
@@ -327,11 +331,14 @@ async def test_product_api_works_with_null_cache(client):
     updated = await client.patch(
         f"/api/v1/products/{product['id']}",
         json={"name": "New name"},
+        headers=curator_headers,
     )
     assert updated.status_code == 200
     assert updated.json()["name"] == "New name"
 
-    deleted = await client.delete(f"/api/v1/products/{product['id']}")
+    deleted = await client.delete(
+        f"/api/v1/products/{product['id']}", headers=curator_headers
+    )
     assert deleted.status_code == 204
 
     missing = await client.get(f"/api/v1/products/{product['id']}")

@@ -63,7 +63,7 @@ export default function DiscoverScreen() {
   const theme = useTheme();
   const router = useRouter();
   const isDesktop = useIsDesktopWeb();
-  const { apiBaseUrl, health, checkHealth, isAuthenticated, user } = useApp();
+  const { apiBaseUrl, health, checkHealth, isAuthenticated, user, canManageCatalogue } = useApp();
 
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
@@ -79,6 +79,7 @@ export default function DiscoverScreen() {
   const [searchResults, setSearchResults] = useState<ListingRead[] | null>(null);
   const [commandBusy, setCommandBusy] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [seedArmed, setSeedArmed] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'danger' | 'warning';
@@ -236,6 +237,19 @@ export default function DiscoverScreen() {
   };
 
   const handleSeedMoroccanMarket = async () => {
+    if (!canManageCatalogue) {
+      setFeedback({
+        tone: 'danger',
+        message: 'Curator or admin access is required to seed demo data.',
+      });
+      return;
+    }
+    if (!seedArmed) {
+      setSeedArmed(true);
+      return;
+    }
+
+    setSeedArmed(false);
     setSeeding(true);
     setFeedback(null);
     try {
@@ -415,6 +429,13 @@ export default function DiscoverScreen() {
           tone={feedback.tone}
           message={feedback.message}
           onDismiss={() => setFeedback(null)}
+        />
+      ) : null}
+      {seedArmed ? (
+        <Banner
+          tone="warning"
+          message={`Demo data only: this writes sample retailers, products, offers and price history to ${apiBaseUrl}. Press the seed button again to confirm, or dismiss to cancel.`}
+          onDismiss={() => setSeedArmed(false)}
         />
       ) : null}
 
@@ -666,12 +687,14 @@ export default function DiscoverScreen() {
               title="No tracked products yet"
               description="Populate sample Moroccan retailers, competing offers, and price history in one click to explore the full interface."
               action={
-                <Button
-                  label="Populate demo market"
-                  icon={<Database size={15} color="#FFFFFF" strokeWidth={2} />}
-                  loading={seeding}
-                  onPress={() => void handleSeedMoroccanMarket()}
-                />
+                canManageCatalogue ? (
+                  <Button
+                    label="Populate demo market (developer)"
+                    icon={<Database size={15} color="#FFFFFF" strokeWidth={2} />}
+                    loading={seeding}
+                    onPress={() => void handleSeedMoroccanMarket()}
+                  />
+                ) : undefined
               }
             />
           ) : (
@@ -891,13 +914,15 @@ export default function DiscoverScreen() {
 
             <Divider />
 
-            <Button
-              label="Populate Moroccan demo market"
-              variant="secondary"
-              loading={seeding}
-              icon={<Database size={15} color={theme.ink} strokeWidth={2} />}
-              onPress={() => void handleSeedMoroccanMarket()}
-            />
+            {canManageCatalogue ? (
+              <Button
+                label="Populate Moroccan demo market (developer)"
+                variant="secondary"
+                loading={seeding}
+                icon={<Database size={15} color={theme.ink} strokeWidth={2} />}
+                onPress={() => void handleSeedMoroccanMarket()}
+              />
+            ) : null}
           </Card>
 
           <Card variant="subtle" padding="md">

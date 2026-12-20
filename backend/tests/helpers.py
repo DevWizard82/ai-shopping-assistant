@@ -44,10 +44,12 @@ async def register_and_login(
 async def create_product(
     client: AsyncClient,
     name: str = "Test product",
+    headers: dict[str, str] | None = None,
 ) -> dict:
     response = await client.post(
         "/api/v1/products/",
         json={"name": name},
+        headers=headers,
     )
     assert response.status_code == 201, response.text
     return response.json()

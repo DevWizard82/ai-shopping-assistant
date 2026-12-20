@@ -223,12 +223,26 @@ pure domain code.
 - Groups are deterministic. The view does not decide identity or sufficiency;
   A2.5 owns matching.
 
+### Normalized catalogue read projection
+
+`GET /products/{id}/normalized` reconstructs the `AttributeSet` through
+`AttributeEvidenceRepository.load_active()` and projects every registered key:
+present entries keep their exact `ValueState`, while keys with no evidence are
+reported as `missing`. Candidates are bounded distinct canonical values drawn
+from valid evidence payloads; evidence records, sources and hashes are never
+exposed. Identifier scalars are surfaced through the separate identifiers
+section instead of the attribute list.
+
 ## Limitations
 
 - No retailer-text extraction pipeline yet; observations must be supplied by a
   caller.
-- No family/variant resolution or product matching (A2.5).
-- No persistence, schema columns, services or API endpoints (A2.6).
+- Product matching is implemented in `app/domain/matching/`; see
+  [Matching documentation](../matching/README.md). Normalization itself does not
+  perform matching.
+- Persistence and API wiring for normalization and matching exist under A2.6;
+  see [Matching documentation](../matching/README.md). Retailer ingestion and
+  the AI agent layer remain unimplemented.
 - No canonicalization stage: `AttributeSet` does not convert values to canonical
   units, so equivalent measurements in different units remain distinct.
 - No `VOLUME` dimension; bit units are unsupported and `parse_unit` resolves a
