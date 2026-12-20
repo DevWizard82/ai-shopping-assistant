@@ -335,6 +335,10 @@ Notes:
 docker compose up -d --build
 ```
 
+Always pass `--build` when the backend code or dependencies changed. Without it,
+Compose reuses the existing image and the container can keep running stale code.
+To rebuild only the backend: `docker compose up -d --build backend`.
+
 This starts:
 
 | Service | Host address |
