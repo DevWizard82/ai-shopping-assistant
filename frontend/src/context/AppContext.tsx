@@ -20,6 +20,7 @@ import {
 } from '@/api';
 import { decodeJwtPayload, isTokenExpired } from '@/lib/jwt';
 import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
+import { canManageCatalogue } from '@/lib/roles';
 import { apiUrlStorage, authStorage } from '@/lib/storage';
 
 export interface HealthState {
@@ -305,8 +306,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         Boolean(token) &&
         tokenOrigin !== null &&
         tokenOrigin === apiOrigin(apiBaseUrl),
-      canManageCatalogue:
-        user?.role === 'curator' || user?.role === 'admin',
+      canManageCatalogue: canManageCatalogue(user?.role),
       isBootstrapping,
       health,
       checkHealth,

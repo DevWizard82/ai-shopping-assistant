@@ -1,6 +1,7 @@
 from app.services.agent import AgentRunService
 from app.services.auth import AuthService
 from app.services.ingestion import IngestionService
+from app.services.landed_cost import LandedCostService
 from app.services.listing import ListingService
 from app.services.matching import MatchingService
 from app.services.normalization import NormalizationService
@@ -18,6 +19,7 @@ __all__ = [
     "AgentRunService",
     "AuthService",
     "IngestionService",
+    "LandedCostService",
     "ListingService",
     "MatchingService",
     "NormalizationService",

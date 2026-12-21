@@ -13,6 +13,7 @@ from app.api.routes import (
     agent,
     auth,
     health,
+    landed_cost,
     listings,
     matching,
     normalization,
@@ -130,6 +131,11 @@ app.include_router(
     retailer_integration.router,
     prefix=f"{prefix}/retailers",
     tags=["Retailer Integration"],
+)
+app.include_router(
+    landed_cost.router,
+    prefix=f"{prefix}/landed-cost",
+    tags=["Landed Cost"],
 )
 app.include_router(listings.router, prefix=f"{prefix}/listings", tags=["Listings"])
 app.include_router(users.router, prefix=f"{prefix}/users", tags=["Users"])

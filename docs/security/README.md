@@ -1,7 +1,7 @@
 # Security
 
-Status: **Implemented** for authentication and per-user ownership;
-**Planned** for roles, refresh tokens and revocation.
+Status: **Implemented** for authentication, per-user ownership and role-based
+catalogue authorization; **Planned** for refresh tokens and revocation.
 
 - [Authentication](#authentication)
 - [Authorization](#authorization)
@@ -54,7 +54,11 @@ The resulting `User` is exposed to routes as `CurrentUser`.
 
 ## Authorization
 
-- There is **no role or admin model**. Every account has the same permissions.
+- Users have a `role` of `user`, `curator` or `admin`. `CuratorUser` returns
+  **403** for ordinary users on protected operations.
+- Catalogue mutations (products, retailers, listings, price history),
+  normalization and retailer ingestion require curator/admin. Product matching
+  and retailer search require only an active authenticated user.
 - Ownership is enforced in the service layer by comparing `resource.user_id`
   with the authenticated user's id. On mismatch the service raises
   `NotFoundError`, so the API returns **404** instead of **403** and does not
@@ -62,7 +66,6 @@ The resulting `User` is exposed to routes as `CurrentUser`.
 - Implemented for: users (self only), shopping sessions, wishlist items,
   shipping profiles, search results (through their session) and agent runs
   (through their session).
-- `ForbiddenError` → 403 exists in the error mapping but no route raises it yet.
 
 ---
 
@@ -106,11 +109,14 @@ No secret is documented or committed in this repository.
 
 ## Known limitations
 
-- No roles, admin accounts or fine-grained permissions.
+- Roles are coarse (`user`, `curator`, `admin`); there is no per-resource
+  permission model or audit trail for privileged actions.
 - No refresh tokens, logout, revocation or token rotation.
 - No rate limiting, account lockout or brute-force protection on login.
-- Catalogue write endpoints are unauthenticated.
-- No CORS middleware is configured; a browser frontend would be blocked until it
-  is added.
+- CORS is configured only for the development environment and an explicit
+  origin allowlist.
 - Compose serves plain HTTP on the host; TLS termination is not part of the repo.
-- The frontend has no authentication flow or token storage yet.
+- Web tokens are memory-only, which limits persistence but does not remove XSS
+  exposure.
+- No production retailer adapter is registered, so retailer search/ingestion is
+  unavailable in the current deployment.
