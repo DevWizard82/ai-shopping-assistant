@@ -1,8 +1,13 @@
 # Frontend
 
 Status: **Implemented MVP**. The Expo app has five tabs, JWT authentication and a
-typed API client for the existing catalogue and user APIs. It does not yet use
-the normalization, matching or retailer-ingestion endpoints.
+typed API client for the existing catalogue and user APIs. The Catalogue screen
+consumes the normalized catalogue read endpoints, the product matching endpoint,
+the retailer search/ingestion workflow and the landed-cost estimate API. No
+production retailer adapter is registered, so real retailer searches currently
+report an unavailable adapter. The production customs registry and FX provider
+are also empty, so landed-cost estimates are partial or unavailable rather than
+complete.
 
 - [Stack](#stack)
 - [Structure](#structure)
@@ -49,11 +54,15 @@ frontend/
     │   ├── sessions.tsx     Sessions
     │   ├── wishlist.tsx     Wishlist
     │   └── account.tsx      Account and API connection
-    ├── components/          UI kit, tabs, themed primitives, price history
+    ├── components/          UI kit, tabs, themed primitives, price history,
+    │                        normalized product, matching, retailer ingestion
+    │                        and landed-cost form/result/history panels
     ├── constants/theme.ts   colors, fonts, radii, spacing
     ├── context/AppContext.tsx
     ├── hooks/               color scheme, theme, responsive
-    ├── lib/                 storage, JWT decoding, formatting
+    ├── lib/                 storage, JWT decoding, formatting, normalized
+    │                        attribute, matching result, retailer integration
+    │                        and landed-cost formatting
     └── global.css
 ```
 
@@ -62,12 +71,12 @@ frontend/
 | Tab | File | Functionality |
 | --- | --- | --- |
 | Discover | `src/app/index.tsx` | Product/offer browsing, text search, wishlist toggles, shopping-session creation, demo-market seeding |
-| Catalogue | `src/app/catalog.tsx` | Product, retailer, listing and price-history management, wishlist, filtered lists |
+| Catalogue | `src/app/catalog.tsx` | Product, retailer, listing and price-history management, wishlist, filtered lists; expanding a product shows its normalized attributes, identifiers, paginated retailer offers and a product-matching panel; expanding a retailer opens retailer search and curator ingestion; offers open a landed-cost form and the Estimates segment shows persisted history with detail |
 | Sessions | `src/app/sessions.tsx` | Shopping-session CRUD/status, search-result and agent-run detail and creation |
 | Wishlist | `src/app/wishlist.tsx` | Saved products, add/remove |
 | Account | `src/app/account.tsx` | Login/register, profile update, shipping-profile CRUD/default, API base URL and health check |
 
-The app does **not** render normalized attributes, matching results or retailer search/ingestion yet.
+The app renders normalized attributes and offers, runs product matching between two persisted products, exposes retailer search plus curator-only ingestion, and creates/opens landed-cost estimates. Without a registered retailer adapter, search and ingestion report the backend's unavailable-adapter error instead of returning simulated results. Landed-cost results are shown as complete, partial or unavailable exactly as the backend reports them.
 
 ## Design system
 
@@ -106,17 +115,37 @@ which is a known weakness.
 - Secure native storage does not remove browser XSS exposure: malicious
   JavaScript in an active web page can still read an in-memory token. A
   future HttpOnly-cookie/BFF design would be needed for stronger isolation.
-- `endpoints.ts` covers health, auth, users, products, retailers, listings,
-  price history, shopping sessions, search results, wishlist, shipping profiles
-  and agent runs.
+- `endpoints.ts` covers health, auth, users, products (including
+  `GET /products/{id}/normalized` and `GET /products/{id}/offers`), product
+  matching (`POST /matching/product`), retailers, listings, price history,
+  shopping sessions, search results, wishlist, shipping profiles and agent runs.
+- Product matching is available to any signed-in active user, matching the
+  backend authorization. It is read-only: the UI never merges or edits products.
+- Retailer search (`POST /retailers/{id}/search`) is available to any signed-in
+  active user. Ingestion (`POST /retailers/{id}/ingest`) is rendered only for
+  curators/admins, matching the backend `CuratorUser` dependency. The frontend
+  never scrapes retailer sites or bypasses the ingestion service.
+- The retailer read API does not expose `adapter_slug`, so adapter availability
+  is only known from the search/ingestion response. The UI shows the backend's
+  422 unavailable-adapter error rather than guessing a retailer's status.
+- Landed-cost methods call `POST /landed-cost/estimates`,
+  `GET /landed-cost/estimates/{id}` and `GET /landed-cost/estimates?skip=&limit=`.
+  All require a bearer token and history is owner-scoped. Monetary values stay
+  decimal strings end to end; the UI formats them without parsing to `Number`.
+- Landed-cost forms send only factual amounts, currencies, import regime and
+  optional HS/origin values. FX rates, customs outcomes, rule versions and
+  totals are never sent by the client.
+- With the empty customs registry and FX provider, duty/VAT are `unknown` and
+  results are `partial` or `unavailable`. A partial total is labelled as such
+  and is never presented as a final purchase price.
+- Curator/admin roles are still required for catalogue mutations.
 
 ## What is not implemented
 
-- Normalized catalogue read UI (`/products/{id}/normalized`, `/offers`).
-- Matching UI (`/matching/product`).
-- Retailer search/ingestion UI (`/retailers/{id}/search`, `/ingest`).
-- Role-aware UI (the backend now returns `role`, but no curation screen uses it beyond catalogue guards).
-- Automated frontend tests.
+- Real retailer search results until a production adapter is registered in the backend registry.
+- A dedicated review screen for ingestion outcomes; results are shown inline in the Catalogue retailer card.
+- A complete Moroccan landed-cost total until verified customs rules and FX rates exist; the UI reports the backend's partial/unavailable result instead of inventing one.
+- Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting and landed-cost formatting only.
 - A web token strategy that resists XSS (for example HttpOnly cookies/BFF).
 
 ## Running the app
@@ -130,6 +159,7 @@ npm run web      # web
 npm run android  # Android
 npm run ios      # iOS
 npm run lint     # expo lint
+node --test src/lib/*.test.ts   # unit tests (Node type stripping)
 ```
 
 The backend runs separately (see the [root README](../../README.md)). For Expo

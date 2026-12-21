@@ -795,3 +795,52 @@ class ListingIngestionDecision(UUIDMixin, TimestampMixin, Base):
     relation: Mapped[str | None] = mapped_column(String(40))
     explanation: Mapped[str | None] = mapped_column(Text)
     signals: Mapped[dict] = mapped_column(_JSONPayload, default=dict, nullable=False)
+
+
+class LandedCostEstimate(UUIDMixin, TimestampMixin, Base):
+    """An immutable landed-cost calculation captured at request time.
+
+    Summary columns are convenient for queries; the JSON snapshots are the
+    authoritative exact record, including decimal strings and rule/FX versions.
+    """
+
+    __tablename__ = "landed_cost_estimates"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('complete', 'partial', 'unavailable')",
+            name="ck_landed_cost_estimates_status",
+        ),
+        Index("ix_landed_cost_estimates_user_created", "user_id", "created_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL"),
+        index=True,
+    )
+
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    display_currency: Mapped[str] = mapped_column(
+        String(3), default="MAD", nullable=False
+    )
+
+    item_price_amount: Mapped[Decimal] = mapped_column(Numeric(), nullable=False)
+    item_price_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    known_subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+    estimated_subtotal_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric()
+    )
+    exact_total_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+
+    calculator_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    rounding_scale: Mapped[int] = mapped_column(Integer, nullable=False)
+    rounding_mode: Mapped[str] = mapped_column(String(30), nullable=False)
+
+    input_snapshot: Mapped[dict] = mapped_column(_JSONPayload, nullable=False)
+    calculation_snapshot: Mapped[dict] = mapped_column(_JSONPayload, nullable=False)

@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = Field(default=30, gt=0)
 
+    # No universal FX freshness window exists; this is the deployment default.
+    fx_max_age_seconds: int = Field(default=86400, gt=0)
+
     # Redis is an optional cache: leaving REDIS_URL unset keeps caching disabled.
     redis_url: str | None = None
     cache_enabled: bool = True

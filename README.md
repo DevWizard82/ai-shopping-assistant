@@ -4,7 +4,7 @@
 
 <p>
   <strong>Intelligent product discovery and price comparison for the Moroccan market.</strong><br>
-  A FastAPI backend with PostgreSQL, packaged for Docker Compose.
+  A FastAPI backend with PostgreSQL and an Expo frontend, packaged for Docker Compose.
 </p>
 
 <p>
@@ -19,8 +19,9 @@
 <p>
   The backend provides a REST API for a product catalogue, price history, shopping
   sessions, wishlists, shipping profiles, search results and agent-run records.
-  JWT authentication and per-user authorization are implemented. The AI agent
-  layer and the Expo frontend are scaffolded, not functional.
+  JWT authentication and role-based authorization are implemented. The Expo
+  frontend is an implemented MVP; the AI agent layer is scaffolded but not
+  functional.
 </p>
 
 </div>
@@ -57,8 +58,11 @@ implemented yet**.
 The repository also contains an Expo (React Native) frontend under
 [`frontend/`](frontend/). It is a working MVP with five tabs (Discover,
 Catalogue, Sessions, Wishlist, Account), JWT authentication and a typed API
-client for the existing catalogue and user APIs. It does not yet consume the
-normalization, matching or retailer-ingestion endpoints. See the
+client for the existing catalogue and user APIs. It consumes the normalized
+catalogue read endpoints, product matching, the retailer search/ingestion
+workflow and the landed-cost estimate API. No production retailer adapter is
+registered yet, and the customs/FX registries are empty, so retailer searches
+and landed-cost totals remain incomplete by design. See the
 [frontend documentation](docs/frontend/README.md).
 
 ### 📚 Documentation
@@ -85,23 +89,23 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, per-user checks on user-owned resources |
 | Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
 | Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
-| Alembic migrations | **Implemented** | Initial schema plus wishlist timestamps |
-| Domain primitives | **Implemented (not wired)** | `Money` plus normalization values and read models (text, provenance, identifiers, units, attributes, completeness, interpretation, variant view); no service uses them yet |
+| Alembic migrations | **Implemented** | Seven revisions through `i9f5a2d7c4b1`: catalogue, wishlist timestamps, user roles, normalization persistence, identifier observations, retailer ingestion, attempt leases, normalization completion and adapter slug |
+| Domain primitives | **Implemented** | `Money` plus normalization values and read models (text, provenance, identifiers, units, attributes, completeness, interpretation, variant view), used by the normalization, matching and ingestion services |
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
 | AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
 | Expo frontend | **Implemented (MVP)** | Five tabs with catalogue, sessions, wishlist and account flows; typed API client |
-| Frontend ↔ backend integration | **Partial** | Catalogue, auth, sessions, wishlist and account use real APIs; normalization, matching and retailer ingestion are not surfaced yet |
-| Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion and normalized catalogue read APIs implemented (not yet wired into shopping flows); FX, import costs, landed cost, reliability and ranking are planned |
-| Roles and admin authorization | **Planned** | Every account currently has the same permissions |
+| Frontend ↔ backend integration | **Partial** | Catalogue (including normalized attributes, offers, product matching, retailer search/curator ingestion and landed-cost estimates/history), auth, sessions, wishlist and account use real APIs; no production retailer adapter, customs rules or FX rates are registered yet |
+| Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion, normalized catalogue reads and deterministic landed-cost estimation implemented; Moroccan customs rules and live FX/shipping data remain empty, and shopping-session intelligence, reliability and ranking are planned |
+| Roles and admin authorization | **Implemented** | `user`, `curator` and `admin` roles; catalogue mutations and retailer ingestion require curator/admin, while product matching and retailer search allow any active user |
 | Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 
 See [`docs/`](docs/README.md) for the detailed reference behind each row.
 
 > [!IMPORTANT]
 > User-owned endpoints require `Authorization: Bearer <token>`. Catalogue
-> endpoints (products, retailers, listings, price history) are still public and
-> there is no role model yet, so do not expose catalogue write access publicly.
+> **reads** are public, but catalogue **writes** and retailer ingestion require a
+> curator or admin bearer token. Do not expose write access publicly.
 
 <a name="architecture"></a>
 
@@ -140,9 +144,20 @@ PostgreSQL
 - **Schemas** (`app/schemas/`) are Pydantic request/response models.
 - **Core** (`app/core/`) holds settings and domain exceptions.
 - **DB** (`app/db/`) holds the async engine, session factory and declarative base.
-- **Domain** (`app/domain/`) holds pure, framework-free primitives such as
-  `Money` and the normalization value objects; it has no database, HTTP or cache
-  dependency. See [docs/domain](docs/domain/README.md).
+- **Domain** (`app/domain/`) holds pure, framework-free logic: `Money`,
+  normalization, matching, ingestion extraction and the deterministic
+  landed-cost calculator. It has no database, HTTP or cache dependency. See
+  [docs/domain](docs/domain/README.md) and [docs/landed-cost](docs/landed-cost/README.md).
+- **Intelligence support** (`app/fx/`, `app/customs/`, `app/shipping/`) holds
+  directed FX resolution and snapshots, the versioned customs-rule registry and
+  explicit logistics cost facts.
+
+The Catalogue experience spans normalized product reads, pairwise matching,
+retailer search/ingestion and persisted landed-cost estimates. The landed-cost
+API is authenticated and owner-scoped; calculations stay deterministic in
+Python, while PostgreSQL stores immutable input and calculation snapshots.
+Production Moroccan customs rules and FX rates are still empty, so estimates
+are honestly returned as partial or unavailable.
 
 ### Repository structure
 
@@ -167,8 +182,11 @@ ai-shopping-assistant/
 │   │   ├── cache/              # CacheService, RedisCache, NullCache, keys
 │   │   ├── core/               # Settings and domain exceptions
 │   │   ├── db/                 # Engine, session factory, declarative base
-│   │   ├── domain/             # Pure domain logic (Money, normalization)
-│   │   ├── integrations/       # Placeholder (empty)
+│   │   ├── domain/             # Pure domain logic (Money, normalization, matching, landed cost)
+│   │   ├── fx/                 # Directed FX providers, snapshots and freshness
+│   │   ├── customs/            # Versioned customs/tax rule registry
+│   │   ├── shipping/           # Explicit shipping, insurance and delivery inputs
+│   │   ├── integrations/       # Retailer adapter protocol and registry
 │   │   ├── models/             # SQLAlchemy models
 │   │   ├── repositories/       # Data access
 │   │   ├── schemas/            # Pydantic schemas
@@ -745,17 +763,20 @@ your local `.env`.
 | --- | --- | --- |
 | `APP_NAME` | Backend | Application title shown in the API docs |
 | `APP_VERSION` | Backend | Application version |
-| `ENVIRONMENT` | Backend | Environment name; `development` enables SQL echo logging |
+| `ENVIRONMENT` | Backend | Environment name; `development` enables SQL echo logging and the CORS origin allowlist |
 | `API_V1_PREFIX` | Backend | Base path for API routes (default `/api/v1`) |
 | `OPENAI_API_KEY` | Reserved | OpenAI key for planned agent features; unused by current code |
 | `DATABASE_URL` | Backend | SQLAlchemy async database URL. **Required** (no default). Compose builds it for the container; set it for local development |
 | `JWT_SECRET_KEY` | Backend | Secret used to sign access tokens. **Required**, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `JWT_ALGORITHM` | Backend | JWT signing algorithm: `HS256` (default), `HS384` or `HS512` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | Access-token lifetime in minutes (default `30`) |
+| `FX_MAX_AGE_SECONDS` | Backend | Maximum accepted exchange-rate age for landed-cost estimates (default `86400`); no universal freshness window exists |
 | `REDIS_URL` | Backend / Compose | Optional Redis URL. Unset or empty disables caching. Compose injects `redis://redis:6379/0`; host runs use `redis://localhost:6379/0` |
 | `CACHE_ENABLED` | Backend | Enables caching when `REDIS_URL` is set (default `true`) |
 | `CACHE_KEY_PREFIX` | Backend | Namespace for every cache key (default `aisa`) |
 | `CACHE_DEFAULT_TTL_SECONDS` | Backend | Default entry TTL when an operation passes none (default `300`) |
+| `CACHE_SOCKET_TIMEOUT_SECONDS` | Backend | Redis socket timeout (default `1.0`) |
+| `CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS` | Backend | Redis connection timeout (default `1.0`) |
 | `POSTGRES_USER` | Compose / PostgreSQL | PostgreSQL username (default `shopping_user`) |
 | `POSTGRES_PASSWORD` | Compose / PostgreSQL | PostgreSQL password |
 | `POSTGRES_PASSWORD_URLENCODED` | Compose | URL-encoded form of `POSTGRES_PASSWORD`, embedded in `DATABASE_URL` |

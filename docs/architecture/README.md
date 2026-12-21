@@ -29,10 +29,11 @@ flowchart LR
         Security["Security<br/>JWT + Argon2id"]
         Handlers["Exception handlers"]
         Services["Services<br/>business logic + transactions"]
-        Domain["Domain<br/>Money and normalization"]
+        Domain["Domain<br/>Money, normalization,<br/>matching, landed cost"]
         Repos["Repositories<br/>queries + flush"]
         Models["SQLAlchemy models<br/>models/"]
         Cache["CacheService<br/>RedisCache / NullCache"]
+        Integrations["app/integrations<br/>ADAPTER REGISTRY"]
     end
 
     subgraph Data["Data stores"]
@@ -43,7 +44,6 @@ flowchart LR
     subgraph External["External / AI"]
         LG["LangGraph<br/>SCAFFOLDED"]
         LLM["OpenAI API<br/>SCAFFOLDED"]
-        Integrations["app/integrations<br/>EMPTY"]
     end
 
     Expo -->|"JSON over HTTP"| Routes
@@ -57,33 +57,33 @@ flowchart LR
     Models --> PG
     Services --> Cache
     Cache --> Redis
-    Services -.->|"domain not wired yet"| Domain
+    Services -->|"normalization, matching, ingestion"| Domain
     Handlers -.->|"registered on"| Main
     Services -.->|"planned orchestration"| LG
     LG -.->|"planned"| LLM
-    Integrations -.->|"planned providers"| Services
+    Integrations -->|"retailer adapter registry"| Services
 ```
 
 **Reading the diagram:** solid arrows are dependencies that exist in the code;
-dotted arrows are scaffolded or planned and are labeled as such. The frontend
-currently makes no HTTP requests to the backend. `app/domain/money.py` exists and
-is tested, but no service imports it yet.
+dotted arrows are scaffolded or planned and are labeled as such. The Expo
+frontend calls the FastAPI routes over JSON/HTTP, and the normalization, matching
+and ingestion services use the framework-free domain layer.
 
 Current responsibilities:
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
 | Expo app | Five tabs (Discover, Catalogue, Sessions, Wishlist, Account), typed API client, JWT auth | Implemented (MVP) |
-| API routes | HTTP contracts for 12 resource groups | Implemented |
+| API routes | HTTP contracts for the registered resource groups | Implemented |
 | Pydantic schemas | Request validation and response serialization | Implemented |
 | Services | Business rules, ownership checks, transactions, cache | Implemented |
-| Domain | Pure, framework-free logic: `Money`, normalization value objects, identifiers and units | Implemented (not wired) |
+| Domain | Pure, framework-free logic: `Money`, normalization value objects, identifiers, units, matching engines and ingestion extraction | Implemented |
 | Repositories | SQLAlchemy queries and `flush`, no commits | Implemented |
-| ORM models | 10 tables in `backend/app/models/__init__.py` | Implemented |
+| ORM models | 18 tables in `backend/app/models/__init__.py` | Implemented |
 | PostgreSQL | Persistent source of truth | Implemented |
 | Redis | Optional read-through cache for catalogue reads | Implemented (optional) |
 | LangGraph / OpenAI | Dependencies and an `agent_runs` table only | Scaffolded |
-| Integrations | Empty package | Scaffolded |
+| Integrations | Retailer adapter protocol and registry; no production adapter registered | Scaffolded |
 
 ---
 
@@ -189,7 +189,7 @@ Domain exceptions are plain Python classes and are translated centrally:
 | `ConflictError` | 409 | Duplicate retailer name, wishlist entry, listing external id, etc. |
 | `BusinessRuleError` | 400 | Registered; rarely raised today |
 | `UnauthorizedError` | 401 | Includes `WWW-Authenticate: Bearer` |
-| `ForbiddenError` | 403 | Registered; no route raises it yet because there are no roles |
+| `ForbiddenError` | 403 | Raised when a signed-in user lacks curator/admin access |
 | `RequestValidationError` | 422 | FastAPI default for invalid bodies/params |
 | `IntegrityError` | 409 | Caught inside services that translate it to `ConflictError` |
 
@@ -212,8 +212,8 @@ and independently testable. It contains A1 `Money` (exact `Decimal` arithmetic,
 currency syntax validation, no implicit rounding) and the normalization package
 (provenance, text keys, identifiers, exact unit conversion, attribute definitions
 and validation, completeness reporting, multi-value interpretation and the
-variant-signature view). None of it is imported by a service yet. See
-[Domain documentation](../domain/README.md).
+variant-signature view). The normalization, matching and ingestion services
+import it. See [Domain documentation](../domain/README.md).
 
 The matching subpackage (`app/domain/matching/`) provides the family engine
 (`match_family`, frozen F1–F16), the variant engine (`match_variant`, V1–V21,
@@ -228,6 +228,13 @@ attributes and offers through `GET /products/{id}/normalized` and
 The retailer-ingestion pipeline (adapter registry, ingestion saga, leases,
 persistence and retailer API) is documented in
 [Retailer ingestion](../ingestion/README.md).
+
+The landed-cost slice spans `app/domain/landed_cost/` (deterministic calculator),
+`app/fx/` (directed rates, snapshots and freshness), `app/customs/` (versioned
+verified rules) and `app/shipping/` (explicit logistics facts).
+`app/services/landed_cost.py` orchestrates them and persists immutable
+`landed_cost_estimates` snapshots; `app/api/routes/landed_cost.py` exposes the
+authenticated API. See [Landed cost](../landed-cost/README.md).
 
 ---
 
@@ -306,7 +313,7 @@ flowchart TB
     H5433 --> PG
     H6379 --> RD
     H5050 --> PGA
-    BE -->|"postgresql+asyncpg://postgres:5432"| PG
+    BE -->|"asyncpg :5432"| PG
     BE -->|"redis://redis:6379/0"| RD
     PGA -->|"postgres:5432"| PG
     BE -.->|"depends_on: postgres healthy"| PG
@@ -340,7 +347,7 @@ flowchart TB
 
 | Store | Responsibility | Source of truth? |
 | --- | --- | --- |
-| PostgreSQL | All application data: catalogue, listings, prices, sessions, users, wishlist, shipping profiles, search results, agent runs | **Yes** |
+| PostgreSQL | All application data: catalogue, listings, prices, sessions, users, wishlist, shipping profiles, search results, agent runs, normalization/ingestion records and landed-cost estimates | **Yes** |
 | Redis | Read-through cache for product/listing/retailer reads; no persistence | No; disposable |
 
 The backend inside Docker uses `postgres:5432` and `redis:6379`; a backend run on

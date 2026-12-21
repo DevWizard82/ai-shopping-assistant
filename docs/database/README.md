@@ -17,9 +17,10 @@ Alembic revisions under [`backend/migrations/versions/`](../../backend/migration
 
 ## Complete ERD
 
-All 10 ORM entities are shown. `alembic_version` is managed by Alembic and is not
-an application model, so it is omitted. Types are PostgreSQL types; comments
-carry lengths, nullability, defaults and key details.
+All 18 ORM entities are shown. `alembic_version` is managed by Alembic and is
+not an application model, so it is omitted. Types are PostgreSQL types;
+comments carry lengths, nullability, defaults and key details. The per-table
+reference below lists every column, constraint and index.
 
 ```mermaid
 erDiagram
@@ -275,6 +276,27 @@ erDiagram
         timestamptz updated_at "not null"
     }
 
+    LANDED_COST_ESTIMATES {
+        uuid id PK
+        uuid user_id FK "not null, index"
+        uuid listing_id FK "nullable, index"
+        varchar status "20, not null, CHECK complete, partial or unavailable"
+        varchar display_currency "3, not null, ORM default MAD"
+        numeric item_price_amount "not null"
+        varchar item_price_currency "3, not null"
+        numeric known_subtotal_amount "nullable"
+        numeric estimated_subtotal_amount "nullable"
+        numeric exact_total_amount "nullable"
+        numeric total_amount "nullable"
+        varchar calculator_version "20, not null"
+        integer rounding_scale "not null"
+        varchar rounding_mode "30, not null"
+        jsonb input_snapshot "not null"
+        jsonb calculation_snapshot "not null"
+        timestamptz created_at "not null, server default now()"
+        timestamptz updated_at "not null, server default now()"
+    }
+
     USERS |o--o{ SHOPPING_SESSIONS : "user_id ON DELETE SET NULL"
     USERS ||--o{ WISHLIST_ITEMS : "user_id ON DELETE CASCADE"
     USERS ||--o{ SHIPPING_PROFILES : "user_id ON DELETE CASCADE"
@@ -297,12 +319,15 @@ erDiagram
     INGESTION_ATTEMPTS ||--o| LISTING_INGESTION_DECISIONS : "attempt_id unique ON DELETE CASCADE"
     PRODUCT_LISTINGS |o--o{ LISTING_INGESTION_DECISIONS : "listing_id ON DELETE SET NULL"
     PRODUCTS |o--o{ LISTING_INGESTION_DECISIONS : "product_id ON DELETE SET NULL"
+    USERS ||--o{ LANDED_COST_ESTIMATES : "user_id ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ LANDED_COST_ESTIMATES : "listing_id ON DELETE SET NULL"
 ```
 
-There are **no one-to-one relationships** and no association table without a
-payload. `wishlist_items` is the closest to a many-to-many join between users and
-products, but it has its own id and timestamps. `search_results` joins sessions and
-listings with ranking payload.
+The only **one-to-one** relationship is `ingestion_attempts` →
+`listing_ingestion_decisions`, enforced by the unique `attempt_id`. There is no
+payload-free association table: `wishlist_items` is the closest to a
+many-to-many join between users and products, but it has its own id and
+timestamps. `search_results` joins sessions and listings with ranking payload.
 
 ---
 
@@ -320,6 +345,8 @@ listings with ranking payload.
 | `product_listings` | `search_results` | `listing_id` | yes | `SET NULL` | none | one listing → many results; a result may have no listing |
 | `shopping_sessions` | `search_results` | `session_id` | no | `CASCADE` | delete-orphan | one session → many results |
 | `shopping_sessions` | `agent_runs` | `session_id` | yes | `CASCADE` | delete-orphan | one session → many runs; a run may have no session |
+| `users` | `landed_cost_estimates` | `user_id` | no | `CASCADE` | none | one user → many estimates |
+| `product_listings` | `landed_cost_estimates` | `listing_id` | yes | `SET NULL` | none | one listing → many estimates; an estimate survives listing deletion |
 
 `RESTRICT` means a product or retailer with listings cannot be deleted through
 the database; the API surfaces this as a conflict where the service translates
@@ -540,6 +567,34 @@ Relationships: optional session. Indexes: PK, `session_id`. The table exists but
 no agent execution code writes to it automatically; it is populated through the
 CRUD API only.
 
+### `landed_cost_estimates`
+
+Purpose: immutable landed-cost calculation record with reproducible snapshots.
+
+| Column | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | uuid | no | ORM `uuid4` | PK |
+| `user_id` | uuid | no | — | FK → `users.id`, `CASCADE`, indexed |
+| `listing_id` | uuid | yes | — | FK → `product_listings.id`, `SET NULL`, indexed |
+| `status` | varchar(20) | no | — | CHECK `complete|partial|unavailable` |
+| `display_currency` | varchar(3) | no | ORM `MAD` | |
+| `item_price_amount` / `item_price_currency` | numeric / varchar(3) | no | — | Original listing price |
+| `known_subtotal_amount` | numeric | yes | — | Summary; JSON snapshot is authoritative |
+| `estimated_subtotal_amount` | numeric | yes | — | Summary; JSON snapshot is authoritative |
+| `exact_total_amount` | numeric | yes | — | Unrounded total; JSON snapshot is authoritative |
+| `total_amount` | numeric | yes | — | Quantized display total |
+| `calculator_version` | varchar(20) | no | — | A3.2 calculator version |
+| `rounding_scale` / `rounding_mode` | integer / varchar(30) | no | — | Display rounding policy |
+| `input_snapshot` | jsonb | no | — | Listing facts, logistics inputs, regime, HS/origin, as-of date |
+| `calculation_snapshot` | jsonb | no | — | Exact decimal strings, lines, missing requirements, FX snapshots, rule references, customs resolution |
+| `created_at` / `updated_at` | timestamptz | no | `now()` | |
+
+Indexes: PK, `user_id`, `listing_id`, `(user_id, created_at)` for owner-scoped
+history. PostgreSQL `NUMERIC` is used without a fixed scale; monetary text in the
+JSON snapshot is the canonical exact value. `listing_id` becomes null if the
+listing is deleted, while the snapshot keeps the original listing and product
+identifiers.
+
 ---
 
 ### Changed columns on existing tables
@@ -644,17 +699,19 @@ data until the TTL expires. See the caching section of the
 
 ## Verification
 
-Checked against the ORM models and both Alembic revisions:
+Checked against the ORM models and the Alembic head:
 
-- 10 ORM models ↔ 10 application tables: `users`, `retailers`, `products`,
-  `product_listings`, `price_history`, `shopping_sessions`, `search_results`,
-  `wishlist_items`, `shipping_profiles`, `agent_runs`.
+- 18 ORM model classes ↔ 18 application tables at head `j1a2b3c4d5e6`: the
+  original 10 (`users`, `retailers`, `products`, `product_listings`,
+  `price_history`, `shopping_sessions`, `search_results`, `wishlist_items`,
+  `shipping_profiles`, `agent_runs`), seven normalization/ingestion tables, and
+  `landed_cost_estimates`.
 - Every FK, `ON DELETE` action, unique constraint and index in this document
   comes from the model definitions and the migrations.
 - Later revisions add the wishlist timestamps, the A2.6 normalization tables,
   the A2.7 ingestion tables, the user role and the retailer adapter slug,
-  plus product/listing identity columns. They are additive except for
-  constraint extensions.
+  product/listing identity columns, and the landed-cost estimate table. They
+  are additive except for constraint extensions.
 - **No model/migration discrepancies found at head.** The A2.6-A2.7 tables and the extended columns above are included in the complete ERD; the earlier two-revision description now refers to the original catalogue schema only. The distinction worth
   remembering is not a discrepancy but a design fact: ORM-side defaults are not
   present as database defaults.

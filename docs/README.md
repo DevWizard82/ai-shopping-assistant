@@ -30,6 +30,10 @@ resources (**Implemented**, optional); the Expo app exists but has no API client
 | [Domain](domain/README.md) | Normalization value objects, provenance, text, identifiers, units and conversion |
 | [Matching](matching/README.md) | Family, variant and product matching pipeline, keys, outcomes and API examples |
 | [Retailer ingestion](ingestion/README.md) | Adapters, ingestion saga, leases, persistence and retailer API |
+| [Landed cost](landed-cost/README.md) | Deterministic landed-cost value objects, statuses, rounding and the boundary before Moroccan customs policy |
+| [Foreign exchange](fx/README.md) | Directed-rate provider contract, manual provider, immutable snapshots, freshness policy and resolver errors |
+| [Customs and tax rules](customs-rules/README.md) | Versioned rule registry, provenance, effective dates, resolver outcomes and verified-source limitations |
+| [Shipping and delivery costs](shipping-costs/README.md) | Explicit shipping, insurance and domestic-delivery inputs, shipment context and A3.2 directive mapping |
 | [Database](database/README.md) | Complete ERD, per-table reference, schema design and consistency notes |
 | [API](api/README.md) | Every registered endpoint, authentication, request/response schemas, errors |
 | [Security](security/README.md) | Authentication, authorization, ownership rules, secrets and limitations |
@@ -40,7 +44,7 @@ resources (**Implemented**, optional); the Expo app exists but has no API client
 ```text
 ai-shopping-assistant/
 ├── backend/          FastAPI + SQLAlchemy + Alembic (Python 3.12)
-├── frontend/         Expo / React Native starter app
+├── frontend/         Expo / React Native frontend
 ├── docs/             This documentation
 ├── compose.yaml      backend + PostgreSQL + Redis (+ optional pgAdmin)
 └── README.md         Entry point, installation and workflows
