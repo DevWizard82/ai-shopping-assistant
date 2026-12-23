@@ -56,9 +56,9 @@ dependencies, configuration and agent-related tables exist, but **no agent logic
 implemented yet**.
 
 The repository also contains an Expo (React Native) frontend under
-[`frontend/`](frontend/). It is a working MVP with five tabs (Discover,
-Catalogue, Sessions, Wishlist, Account), JWT authentication and a typed API
-client for the existing catalogue and user APIs. It consumes the normalized
+[`frontend/`](frontend/). It is a working MVP with five primary destinations
+(Home, Explore, Ask AI, My List, Profile), JWT authentication, onboarding and
+auth screens, and a typed API client for the existing catalogue and user APIs. It consumes the normalized
 catalogue read endpoints, product matching, the retailer search/ingestion
 workflow and the landed-cost estimate API. No production retailer adapter is
 registered yet, and the customs/FX registries are empty, so retailer searches
@@ -75,7 +75,9 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | [Database](docs/database/README.md) | Complete ERD and per-table reference |
 | [API](docs/api/README.md) | Every endpoint, schemas and error responses |
 | [Security](docs/security/README.md) | Authentication, authorization and limitations |
-| [Frontend](docs/frontend/README.md) | Expo app structure and current status |
+| [Frontend](docs/frontend/README.md) | Expo app structure, navigation, screens and integration status |
+| [Landed cost](docs/landed-cost/README.md) | Deterministic landed-cost calculator and its policy boundary |
+| [Pricing intelligence](docs/pricing/README.md) | Price observations, statistics, comparable offers, deal evaluation and landed-cost insight |
 
 <a name="features"></a>
 
@@ -89,14 +91,15 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, per-user checks on user-owned resources |
 | Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
 | Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
-| Alembic migrations | **Implemented** | Seven revisions through `i9f5a2d7c4b1`: catalogue, wishlist timestamps, user roles, normalization persistence, identifier observations, retailer ingestion, attempt leases, normalization completion and adapter slug |
-| Domain primitives | **Implemented** | `Money` plus normalization values and read models (text, provenance, identifiers, units, attributes, completeness, interpretation, variant view), used by the normalization, matching and ingestion services |
+| Alembic migrations | **Implemented** | Eleven revisions through `k2b3c4d5e6f7`: catalogue, wishlist timestamps, user roles, normalization, identifiers, retailer ingestion, leases, adapter slug, landed-cost estimates and price-observation integrity |
+| Domain primitives | **Implemented** | `Money`, normalization and matching contracts, pricing statistics/comparison/deal evaluation and the deterministic landed-cost calculator, used by the corresponding services |
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
 | AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
-| Expo frontend | **Implemented (MVP)** | Five tabs with catalogue, sessions, wishlist and account flows; typed API client |
-| Frontend ↔ backend integration | **Partial** | Catalogue (including normalized attributes, offers, product matching, retailer search/curator ingestion and landed-cost estimates/history), auth, sessions, wishlist and account use real APIs; no production retailer adapter, customs rules or FX rates are registered yet |
-| Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion, normalized catalogue reads and deterministic landed-cost estimation implemented; Moroccan customs rules and live FX/shipping data remain empty, and shopping-session intelligence, reliability and ranking are planned |
+| Expo frontend | **Implemented (MVP)** | Home, Explore, Ask AI, My List and Profile destinations plus onboarding/auth screens; typed API client |
+| Frontend ↔ backend integration | **Partial** | Catalogue (normalized attributes, offers, matching, retailer integration, landed-cost estimates/history/insight), auth, sessions, wishlist and account use real APIs; retailer adapters, customs rules and FX rates are not populated |
+| Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion, normalized catalogue reads, deterministic landed-cost estimation and pricing-intelligence domains implemented; Moroccan customs rules and live FX/shipping data remain empty, and shopping-session intelligence, reliability and ranking are planned |
+| Pricing Intelligence | **Partial** | Price-observation integrity, exact statistics, comparable offers, deal-evaluation domain and target-only landed-cost insight API/frontend implemented; no dedicated statistics/deal API or UI |
 | Roles and admin authorization | **Implemented** | `user`, `curator` and `admin` roles; catalogue mutations and retailer ingestion require curator/admin, while product matching and retailer search allow any active user |
 | Token revocation, refresh tokens and logout | **Planned** | Access tokens expire after 30 minutes and cannot be revoked early |
 
@@ -145,17 +148,19 @@ PostgreSQL
 - **Core** (`app/core/`) holds settings and domain exceptions.
 - **DB** (`app/db/`) holds the async engine, session factory and declarative base.
 - **Domain** (`app/domain/`) holds pure, framework-free logic: `Money`,
-  normalization, matching, ingestion extraction and the deterministic
-  landed-cost calculator. It has no database, HTTP or cache dependency. See
-  [docs/domain](docs/domain/README.md) and [docs/landed-cost](docs/landed-cost/README.md).
+  normalization, matching, ingestion extraction, pricing statistics/comparison
+  and the deterministic landed-cost calculator. It has no database, HTTP or
+  cache dependency. See [docs/domain](docs/domain/README.md) and
+  [docs/pricing](docs/pricing/README.md).
 - **Intelligence support** (`app/fx/`, `app/customs/`, `app/shipping/`) holds
   directed FX resolution and snapshots, the versioned customs-rule registry and
   explicit logistics cost facts.
 
 The Catalogue experience spans normalized product reads, pairwise matching,
-retailer search/ingestion and persisted landed-cost estimates. The landed-cost
-API is authenticated and owner-scoped; calculations stay deterministic in
-Python, while PostgreSQL stores immutable input and calculation snapshots.
+retailer search/ingestion, persisted landed-cost estimates and owner-scoped
+landed-cost insights. The landed-cost API is authenticated and owner-scoped;
+calculations stay deterministic in Python, while PostgreSQL stores immutable
+input and calculation snapshots.
 Production Moroccan customs rules and FX rates are still empty, so estimates
 are honestly returned as partial or unavailable.
 
@@ -182,7 +187,7 @@ ai-shopping-assistant/
 │   │   ├── cache/              # CacheService, RedisCache, NullCache, keys
 │   │   ├── core/               # Settings and domain exceptions
 │   │   ├── db/                 # Engine, session factory, declarative base
-│   │   ├── domain/             # Pure domain logic (Money, normalization, matching, landed cost)
+│   │   ├── domain/             # Pure logic (Money, normalization, matching, pricing, landed cost)
 │   │   ├── fx/                 # Directed FX providers, snapshots and freshness
 │   │   ├── customs/            # Versioned customs/tax rule registry
 │   │   ├── shipping/           # Explicit shipping, insurance and delivery inputs
@@ -196,7 +201,7 @@ ai-shopping-assistant/
 │   │   └── versions/           # Alembic revisions
 │   └── tests/                  # pytest suite; integration/ targets PostgreSQL + Redis
 ├── docs/                       # Architecture, database, API and security docs
-└── frontend/                   # Expo app (five tabs, typed API client)
+└── frontend/                   # Expo app (five destinations, onboarding/auth, typed API client)
 ```
 
 ### Technology stack
@@ -600,6 +605,32 @@ anything against SQLite. Redis integration tests are skipped when
   documented limitations rather than being eliminated.
 - There is no CI service configured in this repository; the integration layer
   needs a running PostgreSQL instance (and Redis for the cache tests).
+
+### 7. Frontend (Expo)
+
+Requires Node.js and npm (verified with Node 24.22.0). From `frontend/`:
+
+```bash
+npm install
+npm start          # Expo dev server
+npm run web        # Expo Web (development server normally on :8081)
+npm run android    # Android
+npm run ios        # iOS
+npm run lint       # expo lint
+```
+
+Frontend checks:
+
+```bash
+node --test src/lib/*.test.ts   # unit tests (Node type stripping)
+npx tsc --noEmit               # TypeScript
+npx expo export --platform web # web export validation
+```
+
+The app defaults to `http://localhost:8000/api/v1`. Override it with
+`EXPO_PUBLIC_API_URL` or the API field on the Profile/Account screen. Expo Web on
+`:8081` is allowed by the development CORS origin list; a physical device needs
+the computer’s LAN address instead of `localhost`.
 
 <a name="api-reference"></a>
 

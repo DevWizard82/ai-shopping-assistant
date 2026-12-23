@@ -1,4 +1,5 @@
 import type {
+  LandedCostInsightCreate,
   LandedCostStatus,
   MoneyRead,
 } from '../api/types';
@@ -75,6 +76,19 @@ export function humanizeIdentifier(value: string): string {
 export interface LandedCostErrorDescription {
   title: string;
   detail: string;
+}
+
+export function landedCostInsightRequest(
+  estimateId: string,
+  targetListingId: string,
+): LandedCostInsightCreate {
+  if (!estimateId.trim() || !targetListingId.trim()) {
+    throw new Error('estimateId and targetListingId are required');
+  }
+  return {
+    estimate_id: estimateId,
+    target_listing_id: targetListingId,
+  };
 }
 
 export function describeLandedCostError(

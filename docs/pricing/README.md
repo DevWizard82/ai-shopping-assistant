@@ -376,7 +376,78 @@ warns and omits the difference.
 is an independent optional result and cannot alter price, market or historical
 evidence.
 
-API and frontend integration are **not implemented**.
+A4.8 itself is domain-only; API integration is documented in A4.9 and frontend integration in A4.10. Competitor landed-cost comparison is not implemented.
+
+## Owner-scoped insight API (A4.9)
+
+`POST /api/v1/landed-cost/insights` composes the A4.7/A4.8 domain for an
+authenticated user.
+
+Request:
+
+```json
+{"estimate_id": "…", "target_listing_id": "…"}
+```
+
+The service:
+
+1. loads the estimate with the existing owner-scoped repository;
+2. returns 404 for another user’s estimate or an unknown id;
+3. resolves the target listing from persisted catalogue data;
+4. maps estimate snapshots and listing facts into domain references;
+5. applies a server-controlled policy;
+6. calls `build_landed_cost_insight()`;
+7. returns the typed insight without persisting it.
+
+Policy in A4.9:
+
+- evaluation time: server clock (`datetime.now(UTC)`, injectable in tests);
+- estimate and FX maximum age: `FX_MAX_AGE_SECONDS` (default 24 hours);
+- quantity is **not** required because A3 does not model it; it stays unknown;
+- destination, import regime, HS code and origin **are** required;
+- target scenario values come from the persisted estimate snapshot;
+- target offer price, currency, availability and condition come from the
+  persisted listing, never the client.
+
+The endpoint is authenticated and owner-scoped. Admin has no bypass. It does not
+call FX/customs/shipping providers, recalculate the estimate, mutate snapshots or
+cache private data in public catalogue responses. A4.5 deal evaluation is not
+modified or recomputed.
+
+## Frontend insight panel (A4.10)
+
+The Catalogue → Offers listing card exposes **Landed-Cost Insight** for signed-in
+users. The panel:
+
+- loads the caller’s saved estimates (bounded to 50) but requests nothing
+  automatically;
+- lets the user select one estimate and explicitly press **Request insight**;
+- calls `POST /landed-cost/insights` with only `estimate_id` and
+  `target_listing_id`;
+- ignores stale responses when the selection changes (request gate);
+- shows loading, error/retry, available and unavailable states;
+- renders every comparability rejection reason and structured warning;
+- shows exact and display-rounded MAD totals separately;
+- labels the listing-price difference as a cost difference, not savings;
+- preserves FX and customs-rule provenance;
+- clears private estimates and results on sign-out.
+
+The panel is deliberately separate from deal evaluation. It displays no zero
+total for unavailable evidence and makes no competitor landed-cost comparison.
+
+It states that the result uses the saved estimate’s recorded assumptions,
+quantity is not modelled by A3, scenario context may be missing or incompatible,
+FX/customs configuration may prevent completeness, and the result is not a final
+purchase price or customs declaration.
+
+Manual verification steps:
+
+1. Sign in and open Catalogue → Offers.
+2. Press **Landed-Cost Insight**, select a saved estimate, press **Request
+   insight**.
+3. Verify available totals are labelled exact vs display-rounded, or every
+   rejection reason is shown when unavailable.
+4. Sign out and confirm the private totals and estimate list disappear.
 
 ## Limitations
 
@@ -385,7 +456,7 @@ API and frontend integration are **not implemented**.
 - Deal verdicts are threshold-based heuristics, not a guarantee of value.
 - Statistics are single-currency; comparison converts only through explicitly supplied directed FX snapshots.
 - Offer comparison and deal evaluation do not include shipping, customs or landed cost; they use converted listing prices only.
-- Landed-cost comparability and the target-only insight are domain-only: no API, frontend or competitor landed-cost ranking is implemented.
+- The target-only insight API and frontend panel exist, but there is no competitor landed-cost ranking.
 - A3 estimates do not model quantity, and destination is optional; missing required context rejects comparability.
 - No warranty, return-policy or seller-reputation evidence.
 - Confidence is sample-size based, not a statistical significance claim.

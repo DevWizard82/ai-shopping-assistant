@@ -9,6 +9,8 @@ import type {
   LandedCostEstimateCreate,
   LandedCostEstimateListRead,
   LandedCostEstimateRead,
+  LandedCostInsightCreate,
+  LandedCostInsightRead,
   ListingCreate,
   ListingRead,
   ListingUpdate,
@@ -186,6 +188,11 @@ export const landedCostApi = {
   list: (skip = 0, limit = 20) =>
     apiRequest<LandedCostEstimateListRead>('/landed-cost/estimates', {
       query: { skip, limit },
+    }),
+  insight: (data: LandedCostInsightCreate) =>
+    apiRequest<LandedCostInsightRead>('/landed-cost/insights', {
+      method: 'POST',
+      body: data,
     }),
 };
 

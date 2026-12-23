@@ -220,6 +220,61 @@ class LandedCostEstimateSummaryRead(BaseModel):
     created_at: datetime
 
 
+class LandedCostInsightCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estimate_id: UUID
+    target_listing_id: UUID
+
+
+class ComparabilityRead(BaseModel):
+    status: str
+    reasons: list[str]
+    estimate_id: UUID
+    target_offer_key: str
+    owner_matches: bool
+    listing_matches: bool | None
+    product_matches: bool | None
+    quantity_comparable: bool | None
+    destination_comparable: bool | None
+    import_regime_comparable: bool | None
+    hs_code_comparable: bool | None
+    origin_comparable: bool | None
+    currency_supported: bool
+    estimate_complete: bool
+    estimate_fresh: bool
+    fx_fresh: bool
+    estimate_age: str | None
+    evaluated_at: datetime
+
+
+class InsightWarningRead(BaseModel):
+    code: str
+    detail: str
+
+
+class LandedCostInsightRead(BaseModel):
+    status: str
+    absence_reason: str | None
+    target_offer_key: str
+    listing_id: UUID
+    product_id: UUID
+    estimate_id: UUID | None
+    estimate_listing_id: UUID | None
+    estimate_product_id: UUID | None
+    comparability: ComparabilityRead | None
+    listing_price: MoneyRead
+    exact_total: MoneyRead | None
+    display_total: MoneyRead | None
+    display_currency: str
+    estimate_created_at: datetime | None
+    estimate_as_of: date | None
+    fx_snapshots: list[FxSnapshotRead]
+    rule_references: list[RuleReferenceRead]
+    difference_from_listing_price: MoneyRead | None
+    warnings: list[InsightWarningRead]
+
+
 class LandedCostEstimateListRead(BaseModel):
     items: list[LandedCostEstimateSummaryRead]
     total_returned: int
@@ -228,15 +283,19 @@ class LandedCostEstimateListRead(BaseModel):
 
 
 __all__: list[str] = [
+    "ComparabilityRead",
     "CostLineRead",
     "CustomsResolutionRead",
     "ExchangeRateRead",
     "FxErrorRead",
     "FxSnapshotRead",
+    "InsightWarningRead",
     "LandedCostEstimateCreate",
     "LandedCostEstimateListRead",
     "LandedCostEstimateRead",
     "LandedCostEstimateSummaryRead",
+    "LandedCostInsightCreate",
+    "LandedCostInsightRead",
     "LogisticsCostInputCreate",
     "MissingRequirementRead",
     "MoneyRead",
