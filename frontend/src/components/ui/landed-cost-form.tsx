@@ -1,5 +1,6 @@
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   landedCostApi,
@@ -29,6 +30,22 @@ interface CostDraft {
 
 const AMOUNT_PATTERN = /^\d+(?:\.\d+)?$/;
 const CURRENCY_PATTERN = /^[A-Za-z]{3}$/;
+
+const ORIGIN_PRESETS = [
+  { code: 'FR', label: 'France' },
+  { code: 'ES', label: 'Spain' },
+  { code: 'US', label: 'USA' },
+  { code: 'CN', label: 'China' },
+  { code: 'DE', label: 'Germany' },
+  { code: 'MA', label: 'Morocco' },
+] as const;
+
+const HS_PRESETS = [
+  { code: '8517.13', label: 'Smartphone' },
+  { code: '8518.30', label: 'Headphones' },
+  { code: '8471.30', label: 'Laptop' },
+  { code: '8528.52', label: 'Monitor' },
+] as const;
 
 function emptyCost(currency: string): CostDraft {
   return { amount: '', currency, status: 'known' };
@@ -60,7 +77,7 @@ function CostFields({
             label="Amount (optional)"
             value={value.amount}
             onChangeText={(amount) => onChange({ ...value, amount })}
-            placeholder="Leave blank to keep unknown"
+            placeholder="Leave blank if unknown"
             keyboardType="decimal-pad"
           />
         </View>
@@ -101,6 +118,7 @@ export function LandedCostForm({
   const [importRegime, setImportRegime] = useState<ImportRegime | null>(null);
   const [hsCode, setHsCode] = useState('');
   const [origin, setOrigin] = useState('');
+  const [showLogistics, setShowLogistics] = useState(false);
   const [shipping, setShipping] = useState(emptyCost(listing.currency));
   const [insurance, setInsurance] = useState(emptyCost(listing.currency));
   const [domestic, setDomestic] = useState(emptyCost(listing.currency));
@@ -124,10 +142,16 @@ export function LandedCostForm({
     const amount = cost.amount.trim();
     if (!amount) return { ok: true };
     if (!AMOUNT_PATTERN.test(amount)) {
-      return { ok: false, message: `${label}: enter a non-negative decimal amount.` };
+      return {
+        ok: false,
+        message: `${label}: enter a non-negative decimal amount.`,
+      };
     }
     if (!CURRENCY_PATTERN.test(cost.currency.trim())) {
-      return { ok: false, message: `${label}: enter a three-letter currency.` };
+      return {
+        ok: false,
+        message: `${label}: enter a three-letter currency.`,
+      };
     }
     return {
       ok: true,
@@ -178,9 +202,8 @@ export function LandedCostForm({
       setCreated(estimate);
       onCreated?.(estimate);
     } catch (err) {
-      setError(
-        `${describeLandedCostError(err).title}: ${describeLandedCostError(err).detail}`,
-      );
+      const described = describeLandedCostError(err);
+      setError(`${described.title}: ${described.detail}`);
     } finally {
       setSubmitting(false);
     }
@@ -189,35 +212,110 @@ export function LandedCostForm({
   return (
     <View style={styles.panel}>
       <SectionTitle
-        title="Estimate landed cost"
+        title="Estimate total cost in MAD"
         subtitle={listing.title}
       />
+
       <View style={styles.tagRow}>
         <Badge label={listing.currency} tone="accent" />
         <Text style={[styles.meta, { color: theme.inkSecondary }]}>
-          Listing price {formatMoneyString({ amount: listing.price, currency: listing.currency })}
+          Store price{' '}
+          {formatMoneyString({
+            amount: listing.price,
+            currency: listing.currency,
+          })}
         </Text>
       </View>
 
-      <Text style={[styles.helper, { color: theme.inkSecondary }]}>
-        Choose the import regime. HS code and origin are optional facts; leave
-        them blank if unknown. Missing customs or FX data is reported by the
-        backend, not guessed here.
-      </Text>
+      {/* Step 1: Import Regime */}
+      <View style={styles.stepGroup}>
+        <Text style={[styles.stepLabel, { color: theme.ink }]}>
+          Import type
+        </Text>
+        <View style={styles.chipWrap}>
+          <Button
+            label="Personal import"
+            size="sm"
+            variant={importRegime === 'personal' ? 'primary' : 'secondary'}
+            onPress={() => setImportRegime('personal')}
+          />
+          <Button
+            label="Commercial import"
+            size="sm"
+            variant={importRegime === 'commercial' ? 'primary' : 'secondary'}
+            onPress={() => setImportRegime('commercial')}
+          />
+        </View>
+      </View>
 
-      <View style={styles.chipWrap}>
-        <Button
-          label="Personal import"
-          size="sm"
-          variant={importRegime === 'personal' ? 'primary' : 'secondary'}
-          onPress={() => setImportRegime('personal')}
-        />
-        <Button
-          label="Commercial import"
-          size="sm"
-          variant={importRegime === 'commercial' ? 'primary' : 'secondary'}
-          onPress={() => setImportRegime('commercial')}
-        />
+      {/* Step 2: Quick Country of Origin presets */}
+      <View style={styles.stepGroup}>
+        <Text style={[styles.stepLabel, { color: theme.ink }]}>
+          Ships from (optional)
+        </Text>
+        <View style={styles.chipWrap}>
+          {ORIGIN_PRESETS.map((preset) => {
+            const active = origin.trim().toUpperCase() === preset.code;
+            return (
+              <Pressable
+                key={preset.code}
+                onPress={() => setOrigin(active ? '' : preset.code)}
+                style={({ pressed }) => [
+                  styles.presetChip,
+                  {
+                    backgroundColor: active
+                      ? theme.ctaBg
+                      : theme.surfaceSubtle,
+                    borderColor: active ? theme.ctaBg : theme.borderLight,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.presetChipText,
+                    { color: active ? theme.ctaText : theme.inkBody },
+                  ]}>
+                  {preset.label} ({preset.code})
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Step 3: Quick Product / HS presets */}
+      <View style={styles.stepGroup}>
+        <Text style={[styles.stepLabel, { color: theme.ink }]}>
+          Product category / HS code (optional)
+        </Text>
+        <View style={styles.chipWrap}>
+          {HS_PRESETS.map((preset) => {
+            const active = hsCode.trim() === preset.code;
+            return (
+              <Pressable
+                key={preset.code}
+                onPress={() => setHsCode(active ? '' : preset.code)}
+                style={({ pressed }) => [
+                  styles.presetChip,
+                  {
+                    backgroundColor: active
+                      ? theme.ctaBg
+                      : theme.surfaceSubtle,
+                    borderColor: active ? theme.ctaBg : theme.borderLight,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    styles.presetChipText,
+                    { color: active ? theme.ctaText : theme.inkBody },
+                  ]}>
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       <View style={styles.twoCol}>
@@ -231,7 +329,7 @@ export function LandedCostForm({
         </View>
         <View style={styles.flexOne}>
           <Field
-            label="Country of origin (optional)"
+            label="Country code (optional)"
             value={origin}
             onChangeText={setOrigin}
             placeholder="FR"
@@ -241,9 +339,52 @@ export function LandedCostForm({
         </View>
       </View>
 
-      <CostFields label="International shipping" value={shipping} onChange={setShipping} />
-      <CostFields label="Insurance" value={insurance} onChange={setInsurance} />
-      <CostFields label="Domestic delivery" value={domestic} onChange={setDomestic} />
+      {/* Collapsible Logistics Costs for clean mobile height */}
+      <Pressable
+        onPress={() => setShowLogistics((v) => !v)}
+        style={[
+          styles.logisticsToggle,
+          {
+            backgroundColor: theme.surfaceSubtle,
+            borderColor: theme.borderLight,
+          },
+        ]}>
+        <Text style={[styles.logisticsToggleText, { color: theme.ink }]}>
+          {showLogistics
+            ? 'Hide shipping, insurance & delivery inputs'
+            : 'Add shipping, insurance or local delivery (optional)'}
+        </Text>
+        {showLogistics ? (
+          <ChevronUp size={16} color={theme.inkSecondary} strokeWidth={1.9} />
+        ) : (
+          <ChevronDown size={16} color={theme.inkSecondary} strokeWidth={1.9} />
+        )}
+      </Pressable>
+
+      {showLogistics ? (
+        <View style={styles.logisticsStack}>
+          <CostFields
+            label="International shipping"
+            value={shipping}
+            onChange={setShipping}
+          />
+          <CostFields
+            label="Insurance"
+            value={insurance}
+            onChange={setInsurance}
+          />
+          <CostFields
+            label="Domestic delivery"
+            value={domestic}
+            onChange={setDomestic}
+          />
+        </View>
+      ) : null}
+
+      <Text style={[styles.helper, { color: theme.inkSecondary }]}>
+        Missing customs or exchange-rate facts are reported transparently by the
+        backend — never guessed or treated as zero.
+      </Text>
 
       {error ? <Banner tone="danger" message={error} /> : null}
 
@@ -252,7 +393,7 @@ export function LandedCostForm({
           <Button label="Close" variant="ghost" onPress={onCancel} />
         ) : null}
         <Button
-          label="Calculate estimate"
+          label="Calculate MAD total"
           loading={submitting}
           disabled={submitting || !importRegime}
           onPress={() => void submit()}
@@ -273,6 +414,44 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingTop: Spacing.two,
   },
+  stepGroup: {
+    gap: 8,
+  },
+  stepLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  presetChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  presetChipText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    fontFamily: Fonts.sans,
+  },
+  logisticsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+  },
+  logisticsToggleText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  logisticsStack: {
+    gap: Spacing.two + 4,
+  },
   costGroup: {
     gap: 10,
     borderWidth: 1,
@@ -292,7 +471,7 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1,
-    minWidth: 180,
+    minWidth: 160,
   },
   currencyCol: {
     width: 96,
@@ -315,7 +494,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   meta: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: Fonts.sans,
   },
   actions: {

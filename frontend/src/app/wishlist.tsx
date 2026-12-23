@@ -1,14 +1,26 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { Heart, Lock, Plus, Trash2 } from 'lucide-react-native';
+import {
+  ArrowRight,
+  Check,
+  CheckSquare,
+  Lock,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+} from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   listingsApi,
   productsApi,
+  retailersApi,
   wishlistApi,
   type ListingRead,
   type ProductRead,
+  type RetailerRead,
   type WishlistItemRead,
 } from '@/api';
 import {
@@ -18,16 +30,34 @@ import {
   Card,
   EmptyState,
   LoadingState,
-  MonoText,
   PriceText,
   ScreenShell,
   SectionTitle,
   useIsDesktopWeb,
 } from '@/components/ui/basic';
-import { Fonts, Spacing } from '@/constants/theme';
+import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
+import { formatMoney, toNumber } from '@/lib/format';
+import { getProductImage, getShortModelName } from '@/lib/product-media';
+import { storage } from '@/lib/storage';
+
+const CHECKED_ITEMS_KEY = 'aisa_list_checked_v1';
+
+type ListFilter = 'all' | 'todo' | 'bought';
+
+function readCheckedIds(): string[] {
+  const raw = storage.getItem(CHECKED_ITEMS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function WishlistScreen() {
   const theme = useTheme();
@@ -38,6 +68,9 @@ export default function WishlistScreen() {
   const [items, setItems] = useState<WishlistItemRead[]>([]);
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [listings, setListings] = useState<ListingRead[]>([]);
+  const [retailers, setRetailers] = useState<RetailerRead[]>([]);
+  const [checkedIds, setCheckedIds] = useState<string[]>(() => readCheckedIds());
+  const [filter, setFilter] = useState<ListFilter>('all');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'danger';
@@ -48,6 +81,12 @@ export default function WishlistScreen() {
     () => new Map(products.map((p) => [p.id, p])),
     [products],
   );
+  const retailerMap = useMemo(
+    () => new Map(retailers.map((r) => [r.id, r])),
+    [retailers],
+  );
+  const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+
   const offersByProduct = useMemo(() => {
     const map = new Map<string, ListingRead[]>();
     for (const l of listings) {
@@ -77,18 +116,21 @@ export default function WishlistScreen() {
     }
     setLoading(true);
     try {
-      const [wl, prods, lists] = await Promise.all([
+      const [wl, prods, lists, rets] = await Promise.all([
         wishlistApi.list(),
         productsApi.list(0, 100).catch(() => []),
         listingsApi.list(0, 100).catch(() => []),
+        retailersApi.list(0, 50, false).catch(() => []),
       ]);
       setItems(wl);
       setProducts(prods);
       setListings(lists);
+      setRetailers(rets);
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not load wishlist',
+        message:
+          err instanceof Error ? err.message : 'Could not load your list',
       });
     } finally {
       setLoading(false);
@@ -99,11 +141,25 @@ export default function WishlistScreen() {
     void loadWishlist();
   }, [loadWishlist, apiBaseUrl]);
 
+  const toggleChecked = (itemId: string) => {
+    setCheckedIds((prev) => {
+      const next = prev.includes(itemId)
+        ? prev.filter((id) => id !== itemId)
+        : [...prev, itemId];
+      storage.setItem(CHECKED_ITEMS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
   const handleRemove = async (itemId: string) => {
     setFeedback(null);
     try {
       await wishlistApi.remove(itemId);
-      setFeedback({ tone: 'success', message: 'Removed from wishlist.' });
+      setCheckedIds((prev) => {
+        const next = prev.filter((id) => id !== itemId);
+        storage.setItem(CHECKED_ITEMS_KEY, JSON.stringify(next));
+        return next;
+      });
       await loadWishlist();
     } catch (err) {
       setFeedback({
@@ -117,30 +173,68 @@ export default function WishlistScreen() {
     setFeedback(null);
     try {
       await wishlistApi.add({ product_id: productId });
-      setFeedback({ tone: 'success', message: 'Saved product to wishlist.' });
+      setFeedback({ tone: 'success', message: 'Added to your shopping list.' });
       await loadWishlist();
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not save product',
+        message: err instanceof Error ? err.message : 'Could not add item',
       });
     }
   };
 
+  // Summary metrics
+  const boughtCount = useMemo(
+    () => items.filter((item) => checkedSet.has(item.id)).length,
+    [items, checkedSet],
+  );
+  const todoCount = items.length - boughtCount;
+
+  const estimatedRemainingMad = useMemo(() => {
+    let total = 0;
+    for (const item of items) {
+      if (checkedSet.has(item.id)) continue;
+      const lowest = offersByProduct.get(item.product_id)?.[0];
+      if (!lowest) continue;
+      const value = toNumber(lowest.price);
+      if (value !== null && lowest.currency.toUpperCase() === 'MAD') {
+        total += value;
+      }
+    }
+    return total;
+  }, [items, checkedSet, offersByProduct]);
+
+  const progressPct =
+    items.length > 0 ? Math.round((boughtCount / items.length) * 100) : 0;
+
+  const visibleItems = useMemo(() => {
+    const filtered = items.filter((item) => {
+      const bought = checkedSet.has(item.id);
+      if (filter === 'todo') return !bought;
+      if (filter === 'bought') return bought;
+      return true;
+    });
+    // Put unchecked items first so the active shopping list stays at the top
+    return filtered.slice().sort((a, b) => {
+      const aDone = checkedSet.has(a.id) ? 1 : 0;
+      const bDone = checkedSet.has(b.id) ? 1 : 0;
+      return aDone - bDone;
+    });
+  }, [items, checkedSet, filter]);
+
   if (!isAuthenticated) {
     return (
       <ScreenShell
-        eyebrow="SAVED CURATION"
-        title="Wishlist"
-        subtitle="Track your shortlisted products and watch their lowest MAD offers">
+        title="My List"
+        subtitle="Build your smart shopping list and track the lowest MAD total">
         <EmptyState
-          icon={<Lock size={22} color={theme.primary} strokeWidth={1.6} />}
-          title="Sign in to view your wishlist"
-          description="Your saved shortlist syncs to your account so you can monitor price drops across retailers."
+          icon={<Lock size={22} color={theme.primary} strokeWidth={1.7} />}
+          title="Sign in to save your shopping list"
+          description="Check off items as you shop, watch live Moroccan store prices, and keep your total budget in MAD."
           action={
             <Button
-              label="Sign In on Account"
-              onPress={() => router.push('/account')}
+              label="Sign in"
+              onPress={() => router.push('/sign-in')}
             />
           }
         />
@@ -150,17 +244,17 @@ export default function WishlistScreen() {
 
   return (
     <ScreenShell
-      eyebrow="SAVED CURATION"
-      title="Wishlist"
-      subtitle="Shortlisted products paired with their current lowest tracked offer"
+      title="My List"
+      subtitle="Check off items as you shop and track the lowest live price in MAD"
       refreshing={loading}
       onRefresh={() => void loadWishlist()}
       rightAction={
         <Button
-          label="Browse Catalogue"
+          label="Ask AI"
           variant="secondary"
           size="sm"
-          onPress={() => router.push('/catalog')}
+          icon={<Sparkles size={13} color={theme.primary} strokeWidth={2} />}
+          onPress={() => router.push('/sessions')}
         />
       }>
       {feedback ? (
@@ -171,100 +265,250 @@ export default function WishlistScreen() {
         />
       ) : null}
 
+      {/* Smart Budget & Progress Summary */}
+      {items.length > 0 ? (
+        <Card variant="elevated" padding="md">
+          <View style={styles.summaryTop}>
+            <View style={styles.summaryLeft}>
+              <Text style={[styles.summaryLabel, { color: theme.inkSecondary }]}>
+                Estimated remaining total
+              </Text>
+              <Text style={[styles.summaryTotal, { color: theme.ink }]}>
+                {estimatedRemainingMad > 0
+                  ? formatMoney(estimatedRemainingMad, 'MAD')
+                  : 'All set'}
+              </Text>
+            </View>
+            <Badge
+              label={`${todoCount} to buy · ${boughtCount} bought`}
+              tone={todoCount === 0 ? 'success' : 'accent'}
+            />
+          </View>
+
+          <View
+            style={[
+              styles.progressTrack,
+              { backgroundColor: theme.surfaceSubtle },
+            ]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${progressPct}%`,
+                  backgroundColor:
+                    progressPct === 100 ? theme.emerald : theme.primary,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.filterRow}>
+            {(
+              [
+                { value: 'all', label: `All (${items.length})` },
+                { value: 'todo', label: `To buy (${todoCount})` },
+                { value: 'bought', label: `Bought (${boughtCount})` },
+              ] as const
+            ).map((opt) => {
+              const active = filter === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  onPress={() => setFilter(opt.value)}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: active
+                        ? theme.ctaBg
+                        : theme.surfaceSubtle,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      {
+                        color: active ? theme.ctaText : theme.inkSecondary,
+                        fontWeight: active ? '600' : '500',
+                      },
+                    ]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+      ) : null}
+
       {loading && items.length === 0 ? (
-        <LoadingState label="Loading saved items..." />
+        <LoadingState label="Loading your shopping list..." />
       ) : items.length === 0 ? (
         <EmptyState
-          icon={<Heart size={22} color={theme.secondary} strokeWidth={1.6} />}
-          title="Your shortlist is empty"
-          description="Save products from Discover or Catalogue to keep an eye on their best available prices."
+          icon={
+            <CheckSquare size={22} color={theme.primary} strokeWidth={1.7} />
+          }
+          title="Your shopping list is empty"
+          description="Tap the heart on any deal or quick-add products below to track your total budget in MAD."
           action={
             <Button
-              label="Explore Catalogue"
+              label="Explore deals"
+              icon={
+                <ShoppingBag size={14} color={theme.ctaText} strokeWidth={2} />
+              }
               onPress={() => router.push('/catalog')}
             />
           }
         />
+      ) : visibleItems.length === 0 ? (
+        <EmptyState
+          icon={<Check size={22} color={theme.emerald} strokeWidth={2} />}
+          title={
+            filter === 'todo'
+              ? 'Everything on your list is checked off'
+              : 'No items marked as bought yet'
+          }
+          description="Switch the filter above to view all items on your list."
+        />
       ) : (
         <View style={isDesktop ? styles.gridTwo : styles.listGap}>
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const product = productMap.get(item.product_id);
             const offers = offersByProduct.get(item.product_id) ?? [];
             const lowest = offers[0] ?? null;
-            const monogram = (product?.brand || product?.name || 'OF')
-              .slice(0, 2)
-              .toUpperCase();
+            const lowestStore = lowest
+              ? retailerMap.get(lowest.retailer_id)?.name ??
+                lowest.seller_name ??
+                'Tracked store'
+              : null;
+            const bought = checkedSet.has(item.id);
 
             return (
               <Card
                 key={item.id}
                 padding="md"
-                style={isDesktop ? styles.gridCard : undefined}>
-                <View style={styles.cardTop}>
-                  <View
-                    style={[
-                      styles.miniSwatch,
+                style={[
+                  isDesktop ? styles.gridCard : undefined,
+                  bought && styles.boughtCard,
+                ]}>
+                <View style={styles.cardRow}>
+                  {/* Interactive Check-off Button */}
+                  <Pressable
+                    onPress={() => toggleChecked(item.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: bought }}
+                    accessibilityLabel={`Mark ${product?.name ?? 'item'} as ${bought ? 'not bought' : 'bought'}`}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.checkbox,
                       {
-                        backgroundColor: theme.surfaceWarm,
-                        borderColor: theme.border,
+                        borderColor: bought
+                          ? theme.emerald
+                          : theme.borderStrong,
+                        backgroundColor: bought
+                          ? theme.emerald
+                          : theme.surfaceSubtle,
+                        transform: [{ scale: pressed ? 0.92 : 1 }],
                       },
                     ]}>
-                    <Text
-                      style={[styles.miniMonogram, { color: theme.primary }]}>
-                      {monogram}
-                    </Text>
+                    {bought ? (
+                      <Check size={14} color="#FFFFFF" strokeWidth={2.5} />
+                    ) : null}
+                  </Pressable>
+
+                  {/* Product Studio Thumbnail */}
+                  <View
+                    style={[
+                      styles.thumbWrap,
+                      { backgroundColor: theme.surfaceSubtle },
+                    ]}>
+                    <Image
+                      source={getProductImage(product)}
+                      style={styles.thumbImg}
+                      contentFit="cover"
+                      transition={180}
+                    />
                   </View>
 
+                  {/* Details */}
                   <View style={styles.titleBlock}>
                     {product?.brand ? (
-                      <Text style={[styles.brandText, { color: theme.ink }]}>
+                      <Text
+                        style={[
+                          styles.brandText,
+                          { color: theme.inkSecondary },
+                        ]}>
                         {product.brand}
                       </Text>
                     ) : null}
-                    <Text style={[styles.itemTitle, { color: theme.inkBody }]}>
-                      {product?.name ?? 'Saved product'}
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.itemTitle,
+                        { color: theme.ink },
+                        bought && styles.boughtText,
+                      ]}>
+                      {product ? getShortModelName(product) : 'Saved product'}
                     </Text>
-                    <View style={styles.tagRow}>
-                      {product?.category ? (
-                        <Badge label={product.category} variant="border" />
-                      ) : null}
+
+                    <View style={styles.priceRow}>
                       {lowest ? (
-                        <PriceText size="md">
+                        <PriceText
+                          size="md"
+                          tone={bought ? 'muted' : 'default'}>
                           {formatMoney(lowest.price, lowest.currency)}
                         </PriceText>
                       ) : (
-                        <Badge label="No offers" />
+                        <Badge label="No offers yet" />
                       )}
+                      {lowestStore ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.storeMeta,
+                            { color: theme.inkSecondary },
+                          ]}>
+                          at {lowestStore}
+                        </Text>
+                      ) : null}
                     </View>
-                    {lowest ? (
-                      <Text
-                        style={[
-                          styles.priceCaption,
-                          { color: theme.inkTertiary },
-                        ]}>
-                        Lowest of {offers.length}{' '}
-                        {offers.length === 1 ? 'offer' : 'offers'}
-                      </Text>
-                    ) : null}
                   </View>
                 </View>
 
                 <View
-                  style={[styles.footerRow, { borderTopColor: theme.border }]}>
-                  <MonoText>Saved {formatShortDate(item.created_at)}</MonoText>
-                  <Button
-                    label="Remove"
-                    variant="danger"
-                    size="sm"
-                    icon={
-                      <Trash2
-                        size={12}
-                        color={theme.crimson}
-                        strokeWidth={1.8}
-                      />
-                    }
+                  style={[
+                    styles.footerRow,
+                    { borderTopColor: theme.borderLight },
+                  ]}>
+                  <Pressable
+                    onPress={() => router.push('/catalog')}
+                    style={styles.compareLink}>
+                    <Text
+                      style={[styles.compareText, { color: theme.primary }]}>
+                      {offers.length > 0
+                        ? `Compare ${offers.length} ${offers.length === 1 ? 'offer' : 'offers'} & MAD cost`
+                        : 'Check offers'}
+                    </Text>
+                    <ArrowRight
+                      size={13}
+                      color={theme.primary}
+                      strokeWidth={2}
+                    />
+                  </Pressable>
+
+                  <Pressable
                     onPress={() => void handleRemove(item.id)}
-                  />
+                    accessibilityLabel="Remove from list"
+                    hitSlop={8}
+                    style={[
+                      styles.removeBtn,
+                      { backgroundColor: theme.crimsonSoft },
+                    ]}>
+                    <Trash2
+                      size={14}
+                      color={theme.crimson}
+                      strokeWidth={1.9}
+                    />
+                  </Pressable>
                 </View>
               </Card>
             );
@@ -275,21 +519,43 @@ export default function WishlistScreen() {
       {unsavedProducts.length > 0 ? (
         <Card variant="warm" padding="md">
           <SectionTitle
-            title="Quick Add from Catalogue"
-            subtitle="One tap to shortlist any tracked product"
-            ornament
+            title="Quick add to your list"
+            subtitle="Tap any tracked item to add it to your MAD budget"
           />
           <View style={styles.chipWrap}>
-            {unsavedProducts.slice(0, 8).map((p) => (
-              <Button
-                key={p.id}
-                label={p.name}
-                variant="ghost"
-                size="sm"
-                icon={<Plus size={12} color={theme.ink} strokeWidth={1.8} />}
-                onPress={() => void handleQuickAdd(p.id)}
-              />
-            ))}
+            {unsavedProducts.slice(0, 8).map((p) => {
+              const lowest = offersByProduct.get(p.id)?.[0];
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => void handleQuickAdd(p.id)}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                      opacity: pressed ? 0.85 : 1,
+                      transform: [{ scale: pressed ? 0.97 : 1 }],
+                    },
+                  ]}>
+                  <Plus size={13} color={theme.primary} strokeWidth={2.2} />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.quickChipName, { color: theme.ink }]}>
+                    {p.name}
+                  </Text>
+                  {lowest ? (
+                    <Text
+                      style={[
+                        styles.quickChipPrice,
+                        { color: theme.inkSecondary },
+                      ]}>
+                      {formatMoney(lowest.price, lowest.currency)}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
           </View>
         </Card>
       ) : null}
@@ -298,6 +564,51 @@ export default function WishlistScreen() {
 }
 
 const styles = StyleSheet.create({
+  summaryTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
+  summaryLeft: {
+    gap: 2,
+  },
+  summaryLabel: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    fontFamily: Fonts.sans,
+  },
+  summaryTotal: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    fontFamily: Fonts.sans,
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: Radii.pill,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: Radii.pill,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+  },
+  filterPillText: {
+    fontSize: 12.5,
+    fontFamily: Fonts.sans,
+  },
   gridTwo: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -305,70 +616,118 @@ const styles = StyleSheet.create({
   },
   gridCard: {
     width: '48.5%',
-    minWidth: 320,
+    minWidth: 310,
     flexGrow: 1,
     justifyContent: 'space-between',
+  },
+  boughtCard: {
+    opacity: 0.72,
   },
   listGap: {
     gap: Spacing.three,
   },
-  cardTop: {
+  cardRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.three,
+    alignItems: 'center',
+    gap: 12,
   },
-  miniSwatch: {
-    width: 78,
-    height: 98,
-    borderWidth: 1,
+  checkbox: {
+    width: 26,
+    height: 26,
+    borderRadius: 999,
+    borderWidth: 1.8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  miniMonogram: {
-    fontSize: 24,
-    fontStyle: 'italic',
-    fontWeight: '700',
-    letterSpacing: 2,
-    fontFamily: Fonts.editorial,
+  thumbWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
+  },
+  thumbImg: {
+    width: '100%',
+    height: '100%',
   },
   titleBlock: {
     flex: 1,
-    gap: 5,
+    gap: 3,
   },
-  priceCaption: {
-    fontSize: 11,
-    letterSpacing: 0.4,
+  brandText: {
+    fontSize: 11.5,
+    fontWeight: '600',
     fontFamily: Fonts.sans,
   },
   itemTitle: {
     fontSize: 15,
-    lineHeight: 21,
+    fontWeight: '600',
+    lineHeight: 20,
     fontFamily: Fonts.sans,
   },
-  brandText: {
-    fontSize: 12,
-    letterSpacing: 2.2,
-    textTransform: 'uppercase',
-    fontFamily: Fonts.sans,
+  boughtText: {
+    textDecorationLine: 'line-through',
   },
-  tagRow: {
+  priceRow: {
     flexDirection: 'row',
+    alignItems: 'baseline',
     flexWrap: 'wrap',
-    gap: 10,
-    alignItems: 'center',
+    gap: 6,
     marginTop: 2,
+  },
+  storeMeta: {
+    fontSize: 12,
+    fontFamily: Fonts.sans,
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    paddingTop: Spacing.two + 4,
+    paddingTop: 10,
     borderTopWidth: 1,
+  },
+  compareLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 4,
+  },
+  compareText: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  removeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  quickChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  quickChipName: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  quickChipPrice: {
+    fontSize: 12,
+    fontFamily: Fonts.sans,
+    fontVariant: ['tabular-nums'],
   },
 });

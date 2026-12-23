@@ -60,15 +60,8 @@ function OnboardingGate({ children }: { children: React.ReactNode }) {
     if (!storageReady) return;
     const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
 
-    if (!hasSeenOnboarding && !isAuthenticated) {
-      if (!isPublicAuthRoute) {
-        router.replace('/welcome-carousel');
-      }
-      return;
-    }
-
-    if (!isAuthenticated && !isPublicAuthRoute) {
-      router.replace('/sign-up');
+    if (!hasSeenOnboarding && !isAuthenticated && !isPublicAuthRoute) {
+      router.replace('/welcome-carousel');
     }
   }, [storageReady, hasSeenOnboarding, isAuthenticated, pathname, router]);
 
