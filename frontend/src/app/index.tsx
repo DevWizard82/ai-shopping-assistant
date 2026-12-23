@@ -59,45 +59,12 @@ import {
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMoney, toNumber } from '@/lib/format';
-
-// Cohesive monochrome studio photography bundled locally
-const CAT_AUDIO_IMG = require('../../assets/images/editorial/cat-audio.jpg');
-const CAT_ACCESSORIES_IMG = require('../../assets/images/editorial/cat-accessories.jpg');
-const CAT_MONITORS_IMG = require('../../assets/images/editorial/cat-monitors.jpg');
-const PROD_HEADPHONES_IMG = require('../../assets/images/editorial/prod-headphones.jpg');
-const PROD_MOUSE_IMG = require('../../assets/images/editorial/prod-mouse.jpg');
-const PROD_MONITOR_IMG = require('../../assets/images/editorial/prod-monitor.jpg');
-
-function getCategoryImage(category: string): ImageSource {
-  const key = category.toLowerCase();
-  if (key.includes('audio') || key.includes('headphone') || key.includes('sound')) {
-    return CAT_AUDIO_IMG;
-  }
-  if (key.includes('monitor') || key.includes('display') || key.includes('screen')) {
-    return CAT_MONITORS_IMG;
-  }
-  return CAT_ACCESSORIES_IMG;
-}
-
-function getProductImage(product: ProductRead): ImageSource {
-  const hay = `${product.name} ${product.category ?? ''} ${product.brand ?? ''}`.toLowerCase();
-  if (hay.includes('headphone') || hay.includes('audio') || hay.includes('xm5') || hay.includes('sony')) {
-    return PROD_HEADPHONES_IMG;
-  }
-  if (hay.includes('monitor') || hay.includes('display') || hay.includes('ultrafine') || hay.includes('lg')) {
-    return PROD_MONITOR_IMG;
-  }
-  return PROD_MOUSE_IMG;
-}
-
-function getShortModelName(product: ProductRead): string {
-  if (product.brand) {
-    const regex = new RegExp(`^${product.brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+`, 'i');
-    const stripped = product.name.replace(regex, '').trim();
-    if (stripped.length > 0) return stripped;
-  }
-  return product.name;
-}
+import {
+  EDITORIAL_IMAGES,
+  getCategoryImage,
+  getProductImage,
+  getShortModelName,
+} from '@/lib/product-media';
 
 function formatCompactMad(value: string | number, currency: string): string {
   const num = toNumber(value);
@@ -131,9 +98,19 @@ type CategoryCardData = {
 };
 
 const FALLBACK_CATEGORIES: CategoryCardData[] = [
-  { name: 'Audio', itemCount: 0, offerCount: 0, image: CAT_AUDIO_IMG },
-  { name: 'Accessories', itemCount: 0, offerCount: 0, image: CAT_ACCESSORIES_IMG },
-  { name: 'Monitors', itemCount: 0, offerCount: 0, image: CAT_MONITORS_IMG },
+  { name: 'Audio', itemCount: 0, offerCount: 0, image: EDITORIAL_IMAGES.catAudio },
+  {
+    name: 'Accessories',
+    itemCount: 0,
+    offerCount: 0,
+    image: EDITORIAL_IMAGES.catAccessories,
+  },
+  {
+    name: 'Monitors',
+    itemCount: 0,
+    offerCount: 0,
+    image: EDITORIAL_IMAGES.catMonitors,
+  },
 ];
 
 export default function HomeScreen() {

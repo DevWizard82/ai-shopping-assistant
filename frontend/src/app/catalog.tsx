@@ -1,5 +1,7 @@
-import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  Calculator,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -56,6 +58,7 @@ import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMoney, toNumber } from '@/lib/format';
+import { getProductImage, getShortModelName } from '@/lib/product-media';
 import { createRequestGate } from '@/lib/request-gate';
 
 type CatalogTab = 'products' | 'listings' | 'retailers' | 'estimates';
@@ -64,10 +67,28 @@ type ProductViewMode = 'list' | 'grid';
 export default function CatalogScreen() {
   const theme = useTheme();
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const { apiBaseUrl, isAuthenticated, canManageCatalogue } = useApp();
 
-  const [tab, setTab] = useState<CatalogTab>('products');
-  const [productView, setProductView] = useState<ProductViewMode>('list');
+  const [tab, setTab] = useState<CatalogTab>(
+    params.tab === 'estimates' ||
+      params.tab === 'listings' ||
+      params.tab === 'retailers'
+      ? params.tab
+      : 'products',
+  );
+  const [productView, setProductView] = useState<ProductViewMode>('grid');
+
+  useEffect(() => {
+    if (
+      params.tab === 'products' ||
+      params.tab === 'listings' ||
+      params.tab === 'estimates' ||
+      (params.tab === 'retailers' && canManageCatalogue)
+    ) {
+      setTab(params.tab);
+    }
+  }, [params.tab, canManageCatalogue]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [filterText, setFilterText] = useState('');
   const [products, setProducts] = useState<ProductRead[]>([]);
@@ -641,12 +662,6 @@ export default function CatalogScreen() {
           />
         )
       }>
-      {!canManageCatalogue ? (
-        <Banner
-          tone="warning"
-          message="Read-only mode: curator or admin access is required to modify the catalogue."
-        />
-      ) : null}
       {feedback ? (
         <Banner
           tone={feedback.tone}
@@ -660,12 +675,23 @@ export default function CatalogScreen() {
           <SegmentedControl
             value={tab}
             onChange={setTab}
-            options={[
-              { value: 'products', label: `Products (${products.length})` },
-              { value: 'listings', label: `Offers (${listings.length})` },
-              { value: 'retailers', label: `Retailers (${retailers.length})` },
-              { value: 'estimates', label: 'Estimates' },
-            ]}
+            options={
+              canManageCatalogue
+                ? [
+                    { value: 'products', label: `Products (${products.length})` },
+                    { value: 'listings', label: `Offers (${listings.length})` },
+                    {
+                      value: 'retailers',
+                      label: `Retailers (${retailers.length})`,
+                    },
+                    { value: 'estimates', label: 'Estimates' },
+                  ]
+                : [
+                    { value: 'products', label: `Deals (${products.length})` },
+                    { value: 'listings', label: `Offers (${listings.length})` },
+                    { value: 'estimates', label: 'My Estimates' },
+                  ]
+            }
           />
         </View>
         <View style={styles.filterWrap}>
@@ -838,9 +864,6 @@ export default function CatalogScreen() {
                 const saved = wishlistByProduct.has(product.id);
                 const knownOffers = offersByProduct.get(product.id) ?? [];
                 const cheapest = knownOffers[0] ?? null;
-                const monogram = (product.brand || product.name)
-                  .slice(0, 2)
-                  .toUpperCase();
                 return (
                   <Card
                     key={product.id}
@@ -848,64 +871,88 @@ export default function CatalogScreen() {
                     style={styles.gridProductCard}>
                     <View
                       style={[
-                        styles.gridSwatch,
-                        {
-                          backgroundColor: theme.surfaceWarm,
-                          borderColor: theme.border,
-                        },
+                        styles.gridPhotoWrap,
+                        { backgroundColor: theme.surfaceSubtle },
                       ]}>
-                      <Text
-                        style={[
-                          styles.gridMonogram,
-                          { color: theme.primary },
-                        ]}>
-                        {monogram}
-                      </Text>
+                      <Image
+                        source={getProductImage(product)}
+                        style={styles.gridPhoto}
+                        contentFit="cover"
+                        transition={180}
+                      />
                       {product.category ? (
-                        <Text
+                        <View
                           style={[
-                            styles.gridCatLabel,
-                            { color: theme.inkSecondary },
+                            styles.gridCatBadge,
+                            { backgroundColor: theme.surface },
                           ]}>
-                          {product.category}
-                        </Text>
+                          <Text
+                            style={[
+                              styles.gridCatLabel,
+                              { color: theme.ink },
+                            ]}>
+                            {product.category}
+                          </Text>
+                        </View>
                       ) : null}
                       <Pressable
                         onPress={() => void handleToggleWishlist(product.id)}
                         hitSlop={8}
-                        style={styles.gridHeartBtn}>
+                        accessibilityLabel={
+                          saved ? 'Remove from list' : 'Save to list'
+                        }
+                        style={[
+                          styles.gridHeartBtn,
+                          { backgroundColor: theme.surface },
+                        ]}>
                         <Heart
-                          size={18}
-                          color={theme.secondary}
-                          fill={saved ? theme.secondary : 'transparent'}
-                          strokeWidth={1.6}
+                          size={16}
+                          color={saved ? theme.primary : theme.ink}
+                          fill={saved ? theme.primary : 'transparent'}
+                          strokeWidth={1.9}
                         />
                       </Pressable>
                     </View>
 
                     <View style={styles.gridInfo}>
                       {product.brand ? (
-                        <Text style={[styles.brandUpper, { color: theme.ink }]}>
+                        <Text
+                          style={[
+                            styles.brandMeta,
+                            { color: theme.inkSecondary },
+                          ]}>
                           {product.brand}
                         </Text>
                       ) : null}
                       <Text
                         numberOfLines={2}
-                        style={[styles.descText, { color: theme.inkSecondary }]}>
-                        {product.name}
+                        style={[styles.gridTitle, { color: theme.ink }]}>
+                        {getShortModelName(product)}
                       </Text>
-                      {cheapest ? (
-                        <PriceText size="md">
-                          {formatMoney(cheapest.price, cheapest.currency)}
-                        </PriceText>
-                      ) : (
-                        <Badge label="No offers yet" />
-                      )}
+                      <View style={styles.gridPriceRow}>
+                        {cheapest ? (
+                          <PriceText size="md">
+                            {formatMoney(cheapest.price, cheapest.currency)}
+                          </PriceText>
+                        ) : (
+                          <Badge label="No offers yet" />
+                        )}
+                        {knownOffers.length > 0 ? (
+                          <Text
+                            style={[
+                              styles.offerCountMeta,
+                              { color: theme.inkTertiary },
+                            ]}>
+                            {knownOffers.length}{' '}
+                            {knownOffers.length === 1 ? 'store' : 'stores'}
+                          </Text>
+                        ) : null}
+                      </View>
                     </View>
 
                     <View style={styles.actionRow}>
                       <Button
-                        label="Offers"
+                        label="Compare & MAD cost"
                         variant="secondary"
                         size="sm"
                         onPress={() => {
@@ -936,24 +983,41 @@ export default function CatalogScreen() {
               return (
                 <Card key={product.id} padding="md">
                   <View style={styles.rowBetween}>
-                    <View style={styles.titleBlock}>
-                      <View style={styles.tagRow}>
-                        {product.brand ? (
-                          <Text
-                            style={[styles.brandUpper, { color: theme.ink }]}>
-                            {product.brand}
-                          </Text>
-                        ) : null}
-                        {product.category ? (
-                          <Badge label={product.category} variant="border" />
-                        ) : null}
-                        {product.model_number ? (
-                          <MonoText>{product.model_number}</MonoText>
-                        ) : null}
+                    <View style={styles.listThumbRow}>
+                      <View
+                        style={[
+                          styles.listThumb,
+                          { backgroundColor: theme.surfaceSubtle },
+                        ]}>
+                        <Image
+                          source={getProductImage(product)}
+                          style={styles.gridPhoto}
+                          contentFit="cover"
+                          transition={180}
+                        />
                       </View>
-                      <Text style={[styles.itemTitle, { color: theme.inkBody }]}>
-                        {product.name}
-                      </Text>
+                      <View style={styles.titleBlock}>
+                        <View style={styles.tagRow}>
+                          {product.brand ? (
+                            <Text
+                              style={[
+                                styles.brandMeta,
+                                { color: theme.inkSecondary },
+                              ]}>
+                              {product.brand}
+                            </Text>
+                          ) : null}
+                          {product.category ? (
+                            <Badge label={product.category} variant="border" />
+                          ) : null}
+                          {canManageCatalogue && product.model_number ? (
+                            <MonoText>{product.model_number}</MonoText>
+                          ) : null}
+                        </View>
+                        <Text style={[styles.itemTitle, { color: theme.ink }]}>
+                          {product.name}
+                        </Text>
+                      </View>
                     </View>
 
                     <View style={styles.priceBlock}>
@@ -964,8 +1028,8 @@ export default function CatalogScreen() {
                               styles.priceCaption,
                               { color: theme.inkTertiary },
                             ]}>
-                            {knownOffers.length}{' '}
-                            {knownOffers.length === 1 ? 'OFFER' : 'OFFERS'} FROM
+                            From ({knownOffers.length}{' '}
+                            {knownOffers.length === 1 ? 'store' : 'stores'})
                           </Text>
                           <PriceText size="lg">
                             {formatMoney(cheapest.price, cheapest.currency)}
@@ -986,7 +1050,7 @@ export default function CatalogScreen() {
 
                   <View style={styles.actionRow}>
                     <Button
-                      label={expanded ? 'Hide Offers' : 'Compare Offers'}
+                      label={expanded ? 'Hide offers' : 'Compare offers'}
                       variant="secondary"
                       size="sm"
                       icon={
@@ -999,13 +1063,13 @@ export default function CatalogScreen() {
                       onPress={() => void handleToggleProductOffers(product.id)}
                     />
                     <Button
-                      label={saved ? 'Wishlisted' : 'Save'}
+                      label={saved ? 'On my list' : 'Add to list'}
                       variant={saved ? 'accent' : 'ghost'}
                       size="sm"
                       icon={
                         <Heart
                           size={13}
-                          color={saved ? theme.ctaText : theme.secondary}
+                          color={saved ? theme.ctaText : theme.primary}
                           fill={saved ? theme.ctaText : 'transparent'}
                           strokeWidth={1.8}
                         />
@@ -1028,37 +1092,158 @@ export default function CatalogScreen() {
                   {expanded ? (
                     <View style={styles.nestedWrap}>
                       <Divider />
-                      {normalizedProductError ? (
-                        <Banner
-                          tone="danger"
-                          message={normalizedProductError}
-                          onDismiss={() => setNormalizedProductError(null)}
-                        />
-                      ) : null}
-                      {loadingNormalizedProduct && !normalizedProduct ? (
-                        <LoadingState label="Loading normalized product..." />
-                      ) : null}
-                      {normalizedProduct ||
-                      productOffers ||
-                      loadingProductOffers ||
-                      productOffersError ? (
-                        <NormalizedProductPanel
-                          product={normalizedProduct}
-                          offers={productOffers}
-                          offersLoading={loadingProductOffers}
-                          offersError={productOffersError}
-                          onOffersPage={(skip) =>
-                            void loadProductOffers(product.id, skip)
-                          }
-                        />
-                      ) : null}
-                      <Divider />
-                      <ProductMatchingPanel
-                        key={product.id}
-                        product={product}
-                        products={products}
-                        isAuthenticated={isAuthenticated}
-                      />
+                      {canManageCatalogue ? (
+                        <>
+                          {normalizedProductError ? (
+                            <Banner
+                              tone="danger"
+                              message={normalizedProductError}
+                              onDismiss={() => setNormalizedProductError(null)}
+                            />
+                          ) : null}
+                          {loadingNormalizedProduct && !normalizedProduct ? (
+                            <LoadingState label="Loading normalized product..." />
+                          ) : null}
+                          {normalizedProduct ||
+                          productOffers ||
+                          loadingProductOffers ||
+                          productOffersError ? (
+                            <NormalizedProductPanel
+                              product={normalizedProduct}
+                              offers={productOffers}
+                              offersLoading={loadingProductOffers}
+                              offersError={productOffersError}
+                              onOffersPage={(skip) =>
+                                void loadProductOffers(product.id, skip)
+                              }
+                            />
+                          ) : null}
+                          <Divider />
+                          <ProductMatchingPanel
+                            key={product.id}
+                            product={product}
+                            products={products}
+                            isAuthenticated={isAuthenticated}
+                          />
+                        </>
+                      ) : knownOffers.length === 0 ? (
+                        <Text
+                          style={[
+                            styles.descText,
+                            { color: theme.inkSecondary },
+                          ]}>
+                          No store offers tracked for this item yet.
+                        </Text>
+                      ) : (
+                        <View
+                          style={[
+                            styles.shopperOffersBox,
+                            {
+                              borderColor: theme.border,
+                              backgroundColor: theme.surfaceSubtle,
+                            },
+                          ]}>
+                          {knownOffers.map((offer, idx) => {
+                            const storeName =
+                              retailerMap.get(offer.retailer_id)?.name ??
+                              offer.seller_name ??
+                              'Tracked store';
+                            const isBest = idx === 0;
+                            const isEstimating = estimateListing?.id === offer.id;
+                            return (
+                              <View
+                                key={offer.id}
+                                style={[
+                                  styles.shopperOfferWrap,
+                                  idx > 0 && {
+                                    borderTopWidth: 1,
+                                    borderTopColor: theme.border,
+                                  },
+                                ]}>
+                                <View style={styles.shopperOfferRow}>
+                                  <View style={styles.titleBlock}>
+                                    <View style={styles.tagRow}>
+                                      <Text
+                                        style={[
+                                          styles.offerStoreName,
+                                          { color: theme.ink },
+                                        ]}>
+                                        {storeName}
+                                      </Text>
+                                      {isBest ? (
+                                        <Badge label="Best price" tone="success" />
+                                      ) : null}
+                                    </View>
+                                    <Text
+                                      numberOfLines={1}
+                                      style={[
+                                        styles.descText,
+                                        { color: theme.inkSecondary },
+                                      ]}>
+                                      {offer.title}
+                                    </Text>
+                                  </View>
+
+                                  <View style={styles.shopperOfferRight}>
+                                    <PriceText size="md">
+                                      {formatMoney(offer.price, offer.currency)}
+                                    </PriceText>
+                                    <Pressable
+                                      onPress={() =>
+                                        void Linking.openURL(offer.url)
+                                      }
+                                      hitSlop={6}
+                                      accessibilityLabel="Open store page">
+                                      <ExternalLink
+                                        size={15}
+                                        color={theme.inkSecondary}
+                                        strokeWidth={1.8}
+                                      />
+                                    </Pressable>
+                                  </View>
+                                </View>
+
+                                {isAuthenticated ? (
+                                  <View style={styles.actionRow}>
+                                    <Button
+                                      label={
+                                        isEstimating
+                                          ? 'Hide estimator'
+                                          : 'Estimate total in MAD'
+                                      }
+                                      variant="secondary"
+                                      size="sm"
+                                      icon={
+                                        <Calculator
+                                          size={13}
+                                          color={theme.primary}
+                                          strokeWidth={1.9}
+                                        />
+                                      }
+                                      onPress={() =>
+                                        setEstimateListing((current) =>
+                                          current?.id === offer.id ? null : offer,
+                                        )
+                                      }
+                                    />
+                                  </View>
+                                ) : null}
+
+                                {isEstimating ? (
+                                  <LandedCostForm
+                                    key={offer.id}
+                                    listing={offer}
+                                    onCreated={() =>
+                                      setEstimateRefreshKey((v) => v + 1)
+                                    }
+                                    onCancel={() => setEstimateListing(null)}
+                                  />
+                                ) : null}
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
                     </View>
                   ) : null}
                 </Card>
@@ -1571,9 +1756,11 @@ const styles = StyleSheet.create({
   viewToggle: {
     flexDirection: 'row',
     borderWidth: 1,
+    borderRadius: Radii.pill,
+    overflow: 'hidden',
   },
   viewToggleBtn: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 11,
     paddingVertical: 7,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1588,39 +1775,106 @@ const styles = StyleSheet.create({
   },
   gridProductCard: {
     width: '31.5%',
-    minWidth: 240,
+    minWidth: 220,
     flexGrow: 1,
     justifyContent: 'space-between',
   },
-  gridSwatch: {
-    height: 154,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  gridPhotoWrap: {
+    height: 162,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
     position: 'relative',
-    gap: 4,
   },
-  gridMonogram: {
-    fontSize: 34,
-    fontStyle: 'italic',
-    fontWeight: '700',
-    letterSpacing: 3,
-    fontFamily: Fonts.editorial,
+  gridPhoto: {
+    width: '100%',
+    height: '100%',
+  },
+  gridCatBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
   },
   gridCatLabel: {
-    fontSize: 10,
-    letterSpacing: 2.2,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '600',
     fontFamily: Fonts.sans,
   },
   gridHeartBtn: {
     position: 'absolute',
-    bottom: 10,
+    top: 10,
     right: 10,
-    padding: 4,
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   gridInfo: {
     gap: 4,
+  },
+  gridTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 20,
+    fontFamily: Fonts.sans,
+  },
+  gridPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 2,
+  },
+  offerCountMeta: {
+    fontSize: 12,
+    fontFamily: Fonts.sans,
+  },
+  listThumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    minWidth: 220,
+  },
+  listThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
+  },
+  brandMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  shopperOffersBox: {
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
+  },
+  shopperOfferWrap: {
+    padding: 13,
+    gap: 10,
+  },
+  shopperOfferRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  shopperOfferRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  offerStoreName: {
+    fontSize: 14,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
   },
   rowBetween: {
     flexDirection: 'row',

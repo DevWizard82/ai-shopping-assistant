@@ -68,7 +68,7 @@ const PROMPT_IDEAS = [
 export default function SessionsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isAuthenticated, isAdmin, apiBaseUrl } = useApp();
+  const { isAuthenticated, canManageCatalogue, apiBaseUrl } = useApp();
 
   const [sessions, setSessions] = useState<ShoppingSessionRead[]>([]);
   const [listings, setListings] = useState<ListingRead[]>([]);
@@ -297,17 +297,16 @@ export default function SessionsScreen() {
   if (!isAuthenticated) {
     return (
       <ScreenShell
-        eyebrow="AI CONCIERGE"
-        title="Shopping Sessions"
-        subtitle="Brief the assistant with your requirements, budget, and compare ranked matches">
+        title="Ask ShopAI"
+        subtitle="Tell us what you want to buy and your MAD budget to track the best deals">
         <EmptyState
-          icon={<Lock size={22} color={theme.primary} strokeWidth={1.6} />}
-          title="Sign in to access sessions"
-          description="Sessions, ranked search results, and agent execution logs are private to your account."
+          icon={<Lock size={22} color={theme.primary} strokeWidth={1.7} />}
+          title="Sign in to ask ShopAI"
+          description="Save your shopping requests, compare local and imported MAD budgets, and review matched deals."
           action={
             <Button
-              label="Sign In on Account"
-              onPress={() => router.push('/account')}
+              label="Sign in"
+              onPress={() => router.push('/sign-in')}
             />
           }
         />
@@ -317,12 +316,11 @@ export default function SessionsScreen() {
 
   return (
     <ScreenShell
-      eyebrow="AI CONCIERGE"
-      title={isAdmin ? 'Shopping Sessions' : 'AI Shopping Briefs'}
+      title={canManageCatalogue ? 'Shopping Sessions' : 'Ask ShopAI'}
       subtitle={
-        isAdmin
-          ? 'Create structured shopping briefs and inspect ranked retail matches and agent runs'
-          : 'Describe what you want to buy with your MAD budget and review curated offer matches'
+        canManageCatalogue
+          ? 'Manage structured shopping briefs, ranked offers, and agent execution runs'
+          : 'Describe what you want to buy with your MAD budget and review curated matches'
       }
       refreshing={loading}
       onRefresh={() => void loadSessions()}>
@@ -334,12 +332,11 @@ export default function SessionsScreen() {
         />
       ) : null}
 
-      {/* Editorial Brief Composer */}
-      <Card variant="warm" padding="lg">
+      {/* Prompt Composer */}
+      <Card variant="elevated" padding="lg">
         <SectionTitle
-          title="Start a Shopping Brief"
-          subtitle="Pick a curated preset or describe what you want to buy with an optional MAD budget"
-          ornament
+          title="What are you looking to buy?"
+          subtitle="Pick a quick idea or write your own request with an optional MAD budget"
         />
 
         <View style={styles.chipWrap}>
@@ -354,11 +351,11 @@ export default function SessionsScreen() {
               style={[
                 styles.ideaChip,
                 {
-                  backgroundColor: theme.surface,
-                  borderColor: theme.border,
+                  backgroundColor: theme.surfaceSubtle,
+                  borderColor: theme.borderLight,
                 },
               ]}>
-              <Sparkles size={12} color={theme.secondary} strokeWidth={1.8} />
+              <Sparkles size={12} color={theme.primary} strokeWidth={1.9} />
               <Text style={[styles.ideaChipText, { color: theme.inkBody }]}>
                 {idea.label}
               </Text>
@@ -367,17 +364,17 @@ export default function SessionsScreen() {
         </View>
 
         <Field
-          label="Shopping brief"
+          label="Your shopping request"
           value={query}
           onChangeText={setQuery}
-          placeholder="Example: 27-inch 4K monitor with USB-C charging under 5,500 MAD"
+          placeholder="Example: 27-inch 4K monitor with USB-C under 5,500 MAD"
           multiline
         />
 
         <View style={styles.budgetRow}>
           <View style={styles.flexOne}>
             <Field
-              label="Minimum budget"
+              label="Min budget"
               value={budgetMin}
               onChangeText={setBudgetMin}
               placeholder="0"
@@ -386,7 +383,7 @@ export default function SessionsScreen() {
           </View>
           <View style={styles.flexOne}>
             <Field
-              label="Maximum budget"
+              label="Max budget"
               value={budgetMax}
               onChangeText={setBudgetMax}
               placeholder="3500"
@@ -404,52 +401,56 @@ export default function SessionsScreen() {
             />
           </View>
           <Button
-            label="Launch Session"
-            icon={<Plus size={14} color={theme.ctaText} strokeWidth={1.8} />}
+            label={canManageCatalogue ? 'Launch Session' : 'Ask ShopAI'}
+            icon={<Sparkles size={14} color={theme.ctaText} strokeWidth={2} />}
             loading={submitting}
             onPress={() => void handleCreateSession()}
           />
         </View>
       </Card>
 
-      {/* Open Fashion Pill Filters */}
-      <View style={styles.filterRow}>
-        {(['all', ...STATUS_OPTIONS] as const).map((status) => {
-          const active = statusFilter === status;
-          const label =
-            status === 'all'
-              ? `All (${sessions.length})`
-              : status.replace('_', ' ');
-          return (
-            <Pressable
-              key={status}
-              onPress={() => setStatusFilter(status)}
-              style={[
-                styles.filterPill,
-                {
-                  backgroundColor: active ? theme.ctaBg : theme.surface,
-                  borderColor: active ? theme.ctaBg : theme.borderLight,
-                },
-              ]}>
-              <Text
+      {/* Filter Pills */}
+      {sessions.length > 0 ? (
+        <View style={styles.filterRow}>
+          {(['all', ...STATUS_OPTIONS] as const).map((status) => {
+            const active = statusFilter === status;
+            const label =
+              status === 'all'
+                ? `All (${sessions.length})`
+                : status === 'in_progress'
+                  ? 'In progress'
+                  : status.charAt(0).toUpperCase() + status.slice(1);
+            return (
+              <Pressable
+                key={status}
+                onPress={() => setStatusFilter(status)}
                 style={[
-                  styles.filterPillText,
-                  { color: active ? theme.ctaText : theme.inkSecondary },
+                  styles.filterPill,
+                  {
+                    backgroundColor: active ? theme.ctaBg : theme.surface,
+                    borderColor: active ? theme.ctaBg : theme.borderLight,
+                  },
                 ]}>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    { color: active ? theme.ctaText : theme.inkSecondary },
+                  ]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {loading && sessions.length === 0 ? (
-        <LoadingState label="Loading shopping sessions..." />
+        <LoadingState label="Loading your requests..." />
       ) : filteredSessions.length === 0 ? (
         <EmptyState
-          icon={<Sparkles size={22} color={theme.primary} strokeWidth={1.6} />}
-          title="No shopping sessions yet"
-          description="Launch a brief above to organize ranked product matches and agent runs."
+          icon={<Sparkles size={22} color={theme.primary} strokeWidth={1.7} />}
+          title="No shopping requests yet"
+          description="Tell ShopAI what you're looking for above to compare offers and track your budget."
         />
       ) : (
         <View style={styles.listGap}>
@@ -471,32 +472,43 @@ export default function SessionsScreen() {
                     </Text>
                     <View style={styles.tagRow}>
                       <Badge
-                        label={session.status.replace('_', ' ')}
+                        label={
+                          session.status === 'in_progress'
+                            ? 'In progress'
+                            : session.status.charAt(0).toUpperCase() +
+                              session.status.slice(1)
+                        }
                         tone={statusTone}
                         dot
                       />
                       {session.budget_min || session.budget_max ? (
                         <Badge
-                          label={`Budget ${session.budget_min ?? '0'} – ${session.budget_max ?? 'open'} ${session.currency}`}
+                          label={`${session.budget_min ?? '0'} – ${session.budget_max ?? 'open'} ${session.currency}`}
                           variant="border"
                         />
                       ) : (
                         <Badge label={session.currency} variant="border" />
                       )}
-                      <MonoText>{formatShortDate(session.created_at)}</MonoText>
+                      <Text
+                        style={[
+                          styles.dateMeta,
+                          { color: theme.inkTertiary },
+                        ]}>
+                        {formatShortDate(session.created_at)}
+                      </Text>
                     </View>
                   </View>
 
                   <View style={styles.actionRow}>
                     <Button
                       label={
-                        isAdmin
+                        canManageCatalogue
                           ? expanded
                             ? 'Hide Workbench'
                             : 'Open Workbench'
                           : expanded
-                            ? 'Hide Matches'
-                            : 'View Matches'
+                            ? 'Hide matches'
+                            : 'View matches'
                       }
                       variant="secondary"
                       size="sm"
@@ -533,44 +545,46 @@ export default function SessionsScreen() {
                   </View>
                 </View>
 
-                <View style={styles.statusSwitchRow}>
-                  <Text
-                    style={[
-                      styles.statusSwitchLabel,
-                      { color: theme.inkTertiary },
-                    ]}>
-                    STAGE
-                  </Text>
-                  {STATUS_OPTIONS.map((st) => {
-                    const current = session.status === st;
-                    return (
-                      <Pressable
-                        key={st}
-                        onPress={() => void handleUpdateStatus(session.id, st)}
-                        style={[
-                          styles.stagePill,
-                          {
-                            backgroundColor: current
-                              ? theme.surfaceWarm
-                              : theme.surfaceSubtle,
-                            borderColor: current
-                              ? theme.primary
-                              : theme.borderLight,
-                          },
-                        ]}>
-                        <Text
+                {canManageCatalogue ? (
+                  <View style={styles.statusSwitchRow}>
+                    <Text
+                      style={[
+                        styles.statusSwitchLabel,
+                        { color: theme.inkTertiary },
+                      ]}>
+                      Status
+                    </Text>
+                    {STATUS_OPTIONS.map((st) => {
+                      const current = session.status === st;
+                      return (
+                        <Pressable
+                          key={st}
+                          onPress={() => void handleUpdateStatus(session.id, st)}
                           style={[
-                            styles.stagePillText,
+                            styles.stagePill,
                             {
-                              color: current ? theme.ink : theme.inkSecondary,
+                              backgroundColor: current
+                                ? theme.surfaceWarm
+                                : theme.surfaceSubtle,
+                              borderColor: current
+                                ? theme.primary
+                                : theme.borderLight,
                             },
                           ]}>
-                          {st.replace('_', ' ')}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                          <Text
+                            style={[
+                              styles.stagePillText,
+                              {
+                                color: current ? theme.ink : theme.inkSecondary,
+                              },
+                            ]}>
+                            {st.replace('_', ' ')}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
 
                 {expanded ? (
                   <View style={styles.workbenchWrap}>
@@ -578,7 +592,7 @@ export default function SessionsScreen() {
                     {loadingDetails ? (
                       <LoadingState
                         label={
-                          isAdmin
+                          canManageCatalogue
                             ? 'Loading ranked results and agent runs...'
                             : 'Loading matched offers...'
                         }
@@ -589,9 +603,9 @@ export default function SessionsScreen() {
                         <View style={styles.subSection}>
                           <SectionTitle
                             title={
-                              isAdmin
+                              canManageCatalogue
                                 ? `Ranked Search Results (${results.length})`
-                                : `Matched Offers (${results.length})`
+                                : `Matched offers (${results.length})`
                             }
                             right={
                               <ListChecks
@@ -602,14 +616,15 @@ export default function SessionsScreen() {
                             }
                           />
 
-                          {results.length === 0 && !isAdmin ? (
+                          {results.length === 0 && !canManageCatalogue ? (
                             <Text
                               style={[
                                 styles.descText,
                                 { color: theme.inkSecondary },
                               ]}>
-                              No matched offers yet — curated Moroccan retailer
-                              matches for this brief will appear here.
+                              No matched offers yet — curated Moroccan and
+                              imported matches for this request will appear
+                              here.
                             </Text>
                           ) : null}
 
@@ -637,7 +652,7 @@ export default function SessionsScreen() {
                                       <View style={styles.titleBlock}>
                                         <View style={styles.tagRow}>
                                           <Badge
-                                            label={`Rank #${r.rank}`}
+                                            label={`#${r.rank}`}
                                             tone="accent"
                                           />
                                           {pct !== null ? (
@@ -653,7 +668,7 @@ export default function SessionsScreen() {
                                             { color: theme.ink },
                                           ]}>
                                           {linkedListing?.title ??
-                                            'Attached offer'}
+                                            'Matched offer'}
                                         </Text>
                                         {r.notes ? (
                                           <Text
@@ -675,7 +690,7 @@ export default function SessionsScreen() {
                                             )}
                                           </PriceText>
                                         ) : null}
-                                        {isAdmin ? (
+                                        {canManageCatalogue ? (
                                           <Button
                                             label="Remove"
                                             variant="danger"
@@ -699,7 +714,7 @@ export default function SessionsScreen() {
                             </View>
                           ) : null}
 
-                          {isAdmin ? (
+                          {canManageCatalogue ? (
                             <>
                               {listings.length > 0 ? (
                                 <View style={styles.chipWrap}>
@@ -757,7 +772,7 @@ export default function SessionsScreen() {
                           ) : null}
                         </View>
 
-                        {isAdmin ? (
+                        {canManageCatalogue ? (
                           <>
                             <Divider />
 
@@ -896,9 +911,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   filterPillText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  dateMeta: {
     fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
     fontFamily: Fonts.sans,
   },
   listGap: {
@@ -968,8 +986,8 @@ const styles = StyleSheet.create({
   },
   nestedRow: {
     borderWidth: 1,
-    borderRadius: Radii.none,
-    padding: 13,
+    borderRadius: Radii.md,
+    padding: 14,
   },
   nestedTitle: {
     fontSize: 14,

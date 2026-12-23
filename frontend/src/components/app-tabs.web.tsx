@@ -1,6 +1,12 @@
 import { usePathname, useRouter, type Href } from 'expo-router';
 import { Tabs, TabList, TabSlot, TabTrigger } from 'expo-router/ui';
-import { Heart, Home, ShoppingBag, Sparkles, User } from 'lucide-react-native';
+import {
+  CheckSquare,
+  Home,
+  ShoppingBag,
+  Sparkles,
+  User,
+} from 'lucide-react-native';
 import React, { useMemo, type CSSProperties, type MouseEvent } from 'react';
 import { StyleSheet } from 'react-native';
 
@@ -36,7 +42,7 @@ export default function AppTabs() {
   const pathname = usePathname();
   const theme = useTheme();
   const { isDark } = useThemePreference();
-  const { isAdmin, health } = useApp();
+  const { canManageCatalogue, health } = useApp();
 
   const hideBar = HIDDEN_CHROME_ROUTES.has(pathname);
   const activeId = resolveActiveId(pathname);
@@ -47,36 +53,38 @@ export default function AppTabs() {
         id: 'index',
         href: '/',
         label: 'Home',
-        icon: <Home size={22} color="currentColor" strokeWidth={1.85} />,
+        icon: <Home size={21} color="currentColor" strokeWidth={1.9} />,
       },
       {
         id: 'catalog',
         href: '/catalog',
-        label: isAdmin ? 'Catalogue' : 'Explore',
-        icon: <ShoppingBag size={22} color="currentColor" strokeWidth={1.85} />,
+        label: canManageCatalogue ? 'Catalogue' : 'Explore',
+        icon: <ShoppingBag size={21} color="currentColor" strokeWidth={1.9} />,
       },
       {
         id: 'sessions',
         href: '/sessions',
-        label: isAdmin ? 'New Brief' : 'AI Briefs',
-        icon: <Sparkles size={22} color="currentColor" strokeWidth={1.85} />,
+        label: 'Ask AI',
+        icon: <Sparkles size={21} color="currentColor" strokeWidth={1.9} />,
       },
       {
         id: 'wishlist',
         href: '/wishlist',
-        label: 'Wishlist',
-        icon: <Heart size={22} color="currentColor" strokeWidth={1.85} />,
+        label: 'My List',
+        icon: <CheckSquare size={21} color="currentColor" strokeWidth={1.9} />,
       },
       {
         id: 'account',
         href: '/account',
-        label: 'Account',
-        icon: <User size={22} color="currentColor" strokeWidth={1.85} />,
+        label: 'Profile',
+        icon: <User size={21} color="currentColor" strokeWidth={1.9} />,
         badge:
-          health.status === 'offline' ? 'Backend API offline' : undefined,
+          canManageCatalogue && health.status === 'offline'
+            ? 'Backend API offline'
+            : undefined,
       },
     ],
-    [isAdmin, health.status],
+    [canManageCatalogue, health.status],
   );
 
   const handleNavigate = (

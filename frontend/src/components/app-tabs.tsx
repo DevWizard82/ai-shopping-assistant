@@ -7,42 +7,36 @@ import {
   type TabTriggerSlotProps,
   type TabListProps,
 } from 'expo-router/ui';
-import { Heart, Home, Plus, ShoppingBag, User } from 'lucide-react-native';
+import {
+  CheckSquare,
+  Home,
+  ShoppingBag,
+  Sparkles,
+  User,
+} from 'lucide-react-native';
 import React, { type ComponentProps } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Fonts } from '@/constants/theme';
+import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 
 type TabKind = 'index' | 'catalog' | 'sessions' | 'wishlist' | 'account';
 
 function renderTabIcon(kind: TabKind, color: string, active: boolean) {
-  const strokeWidth = active ? 2.1 : 1.7;
+  const strokeWidth = active ? 2.15 : 1.75;
   switch (kind) {
     case 'index':
-      return (
-        <Home
-          size={20}
-          color={color}
-          fill={active ? color : 'transparent'}
-          strokeWidth={strokeWidth}
-        />
-      );
+      return <Home size={19} color={color} strokeWidth={strokeWidth} />;
     case 'catalog':
-      return <ShoppingBag size={20} color={color} strokeWidth={strokeWidth} />;
+      return <ShoppingBag size={19} color={color} strokeWidth={strokeWidth} />;
     case 'sessions':
-      return <Plus size={20} color={color} strokeWidth={2.1} />;
+      return <Sparkles size={19} color={color} strokeWidth={strokeWidth} />;
     case 'wishlist':
-      return (
-        <Heart
-          size={20}
-          color={color}
-          fill={active ? color : 'transparent'}
-          strokeWidth={strokeWidth}
-        />
-      );
+      return <CheckSquare size={19} color={color} strokeWidth={strokeWidth} />;
     case 'account':
-      return <User size={20} color={color} strokeWidth={strokeWidth} />;
+      return <User size={19} color={color} strokeWidth={strokeWidth} />;
   }
 }
 
@@ -50,19 +44,20 @@ type DockItemProps = Omit<TabTriggerSlotProps, 'ref'> &
   Pick<ComponentProps<typeof Pressable>, 'ref'> & {
     kind: TabKind;
     label: string;
-    isCenterPlus?: boolean;
+    isCenterAccent?: boolean;
   };
 
 function DockItem({
   kind,
   label,
-  isCenterPlus = false,
+  isCenterAccent = false,
   isFocused,
   ...props
 }: DockItemProps) {
   const theme = useTheme();
   const active = Boolean(isFocused);
   const iconColor = active ? theme.ctaText : theme.inkBody;
+  const labelColor = active ? theme.ctaText : theme.inkSecondary;
 
   return (
     <Pressable
@@ -71,18 +66,25 @@ function DockItem({
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.dockItem,
-        active && [
-          styles.dockActiveCapsule,
-          { backgroundColor: theme.ctaBg },
-        ],
+        active && { backgroundColor: theme.ctaBg },
         !active &&
-          isCenterPlus && [
-            styles.centerPlusCircle,
-            { backgroundColor: theme.surfaceSubtle },
-          ],
-        { opacity: pressed ? 0.8 : 1 },
+          isCenterAccent && {
+            backgroundColor: theme.surfaceSubtle,
+          },
+        {
+          opacity: pressed ? 0.85 : 1,
+          transform: [{ scale: pressed ? 0.96 : 1 }],
+        },
       ]}>
       {renderTabIcon(kind, iconColor, active)}
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.dockLabel,
+          { color: labelColor, fontWeight: active ? '700' : '500' },
+        ]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -128,6 +130,8 @@ function FloatingDock(props: TabListProps) {
 }
 
 export default function AppTabs() {
+  const { canManageCatalogue } = useApp();
+
   return (
     <Tabs style={styles.root}>
       <TabSlot style={styles.slot} />
@@ -137,16 +141,19 @@ export default function AppTabs() {
             <DockItem kind="index" label="Home" />
           </TabTrigger>
           <TabTrigger name="catalog" href="/catalog" asChild>
-            <DockItem kind="catalog" label="Catalogue" />
+            <DockItem
+              kind="catalog"
+              label={canManageCatalogue ? 'Catalogue' : 'Explore'}
+            />
           </TabTrigger>
           <TabTrigger name="sessions" href="/sessions" asChild>
-            <DockItem kind="sessions" label="New Brief" isCenterPlus />
+            <DockItem kind="sessions" label="Ask AI" isCenterAccent />
           </TabTrigger>
           <TabTrigger name="wishlist" href="/wishlist" asChild>
-            <DockItem kind="wishlist" label="Wishlist" />
+            <DockItem kind="wishlist" label="My List" />
           </TabTrigger>
           <TabTrigger name="account" href="/account" asChild>
-            <DockItem kind="account" label="Account" />
+            <DockItem kind="account" label="Profile" />
           </TabTrigger>
         </FloatingDock>
       </TabList>
@@ -176,18 +183,20 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 14,
   },
   dockPill: {
     width: '100%',
-    maxWidth: 420,
-    height: 64,
-    borderRadius: 32,
+    maxWidth: 430,
+    height: 68,
+    borderRadius: 34,
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 4,
     ...Platform.select({
       ios: {
         shadowColor: '#2A185E',
@@ -202,21 +211,17 @@ const styles = StyleSheet.create({
     }),
   },
   dockItem: {
-    width: 56,
-    height: 44,
-    borderRadius: 22,
+    flex: 1,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 4,
   },
-  dockActiveCapsule: {
-    width: 60,
-    height: 44,
-    borderRadius: 22,
-  },
-  centerPlusCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  dockLabel: {
+    fontSize: 10.5,
+    fontFamily: Fonts.sans,
   },
   hiddenTabList: {
     display: 'none',
