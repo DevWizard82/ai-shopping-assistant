@@ -1,19 +1,34 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Check,
+  Compass,
   LogOut,
   MapPin,
+  RefreshCw,
   Server,
+  Shield,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
+  Users,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type GestureResponderEvent,
+} from 'react-native';
 
 import {
   shippingProfilesApi,
   usersApi,
   type ShippingProfileRead,
+  type UserRead,
+  type UserRole,
 } from '@/api';
+import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import {
   Badge,
   Banner,
@@ -32,6 +47,13 @@ import {
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import {
+  getResolvedColorScheme,
+  resolveThemePreference,
+  useThemePreference,
+  type ThemePreference,
+} from '@/lib/theme-preference';
+import { runThemeTransition } from '@/lib/theme-transition';
 
 type AuthMode = 'login' | 'register';
 
@@ -46,6 +68,48 @@ const MOROCCAN_CITIES = [
 
 export default function AccountScreen() {
   const theme = useTheme();
+  const { preference: themePreference, isDark, setPreference: setThemePreference } =
+    useThemePreference();
+
+  const handleThemePreferenceChange = useCallback(
+    (next: ThemePreference, event?: GestureResponderEvent) => {
+      let origin: { x: number; y: number } | undefined;
+      const target = event?.currentTarget as unknown as {
+        getBoundingClientRect?: () => DOMRect;
+      } | null;
+      if (target && typeof target.getBoundingClientRect === 'function') {
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          origin = {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          };
+        }
+      }
+      if (!origin) {
+        const native = event?.nativeEvent as
+          | { clientX?: number; clientY?: number; pageX?: number; pageY?: number }
+          | undefined;
+        const x = native?.clientX ?? native?.pageX;
+        const y = native?.clientY ?? native?.pageY;
+        if (typeof x === 'number' && typeof y === 'number') {
+          origin = { x, y };
+        }
+      }
+
+      if (getResolvedColorScheme() === resolveThemePreference(next)) {
+        setThemePreference(next);
+        return;
+      }
+
+      void runThemeTransition(() => {
+        setThemePreference(next);
+      }, origin);
+    },
+    [setThemePreference],
+  );
+  const router = useRouter();
+  const params = useLocalSearchParams<{ mode?: string }>();
   const isDesktop = useIsDesktopWeb();
   const {
     apiBaseUrl,
@@ -54,20 +118,28 @@ export default function AccountScreen() {
     health,
     checkHealth,
     isAuthenticated,
+    isAdmin,
     user,
     userId,
     login,
     register,
+    loginAsDemo,
     logout,
     setUser,
   } = useApp();
 
   // Auth form
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [authMode, setAuthMode] = useState<AuthMode>(
+    params.mode === 'register' ? 'register' : 'login',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [switchingRole, setSwitchingRole] = useState(false);
+
+  // Admin user directory
+  const [directoryUsers, setDirectoryUsers] = useState<UserRead[]>([]);
 
   // Profile edit
   const [editFullName, setEditFullName] = useState('');
@@ -90,6 +162,12 @@ export default function AccountScreen() {
     tone: 'success' | 'danger';
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (params.mode === 'register' || params.mode === 'login') {
+      setAuthMode(params.mode);
+    }
+  }, [params.mode]);
 
   useEffect(() => {
     setUrlInput(apiBaseUrl);
@@ -128,6 +206,25 @@ export default function AccountScreen() {
     void loadProfiles();
   }, [loadProfiles, apiBaseUrl]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !isAdmin) {
+      setDirectoryUsers([]);
+      return;
+    }
+    let active = true;
+    void usersApi
+      .list(0, 50)
+      .then((list) => {
+        if (active) setDirectoryUsers(list);
+      })
+      .catch(() => {
+        if (active) setDirectoryUsers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, isAdmin, apiBaseUrl]);
+
   const handleAuthSubmit = async () => {
     if (!email.trim() || !password) {
       setFeedback({
@@ -150,8 +247,12 @@ export default function AccountScreen() {
         await login(email, password);
         setFeedback({ tone: 'success', message: 'Signed in.' });
       } else {
-        await register(email, password, fullName);
-        setFeedback({ tone: 'success', message: 'Account created and signed in.' });
+        await register(email, password, fullName, 'user');
+        setFeedback({
+          tone: 'success',
+          message: 'Shopper account created and signed in.',
+        });
+        router.replace('/');
       }
       setPassword('');
     } catch (err) {
@@ -187,7 +288,10 @@ export default function AccountScreen() {
 
   const handleCreateShipping = async () => {
     if (city.trim().length < 2) {
-      setFeedback({ tone: 'danger', message: 'City name must be at least 2 characters.' });
+      setFeedback({
+        tone: 'danger',
+        message: 'City name must be at least 2 characters.',
+      });
       return;
     }
     setSavingShipping(true);
@@ -221,13 +325,18 @@ export default function AccountScreen() {
     setFeedback(null);
     try {
       await shippingProfilesApi.setDefault(profileId);
-      setFeedback({ tone: 'success', message: 'Default shipping destination updated.' });
+      setFeedback({
+        tone: 'success',
+        message: 'Default shipping destination updated.',
+      });
       await loadProfiles();
     } catch (err) {
       setFeedback({
         tone: 'danger',
         message:
-          err instanceof Error ? err.message : 'Could not update default profile',
+          err instanceof Error
+            ? err.message
+            : 'Could not update default profile',
       });
     }
   };
@@ -242,7 +351,9 @@ export default function AccountScreen() {
       setFeedback({
         tone: 'danger',
         message:
-          err instanceof Error ? err.message : 'Could not remove shipping profile',
+          err instanceof Error
+            ? err.message
+            : 'Could not remove shipping profile',
       });
     }
   };
@@ -252,8 +363,37 @@ export default function AccountScreen() {
     await checkHealth(urlInput);
   };
 
+  const handleSwitchRoleView = async (targetRole: UserRole) => {
+    setSwitchingRole(true);
+    setFeedback(null);
+    try {
+      await loginAsDemo(targetRole);
+      setFeedback({
+        tone: 'success',
+        message:
+          targetRole === 'admin'
+            ? 'Switched to Admin view (Full CRUD).'
+            : 'Switched to Shopper view.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        message:
+          err instanceof Error ? err.message : 'Could not switch role view',
+      });
+    } finally {
+      setSwitchingRole(false);
+    }
+  };
+
+  const handleSignOut = () => {
+    logout();
+    router.replace('/sign-in');
+  };
+
   return (
     <ScreenShell
+      eyebrow="MEMBER ATELIER"
       title="Account"
       subtitle="Manage authentication, shipping destinations in Morocco, and API connection">
       {feedback ? (
@@ -270,17 +410,22 @@ export default function AccountScreen() {
           {!isAuthenticated ? (
             <Card variant="elevated" padding="lg">
               <SectionTitle
-                title={authMode === 'login' ? 'Sign in' : 'Create account'}
+                title={authMode === 'login' ? 'Sign In' : 'Create Account'}
                 subtitle="JWT authentication protects your shopping sessions, wishlist, and shipping profiles"
+                ornament
                 right={
-                  <ShieldCheck size={18} color={theme.cobalt} strokeWidth={2} />
+                  <ShieldCheck
+                    size={18}
+                    color={theme.primary}
+                    strokeWidth={1.7}
+                  />
                 }
               />
               <SegmentedControl
                 value={authMode}
                 onChange={setAuthMode}
                 options={[
-                  { value: 'login', label: 'Sign in' },
+                  { value: 'login', label: 'Sign In' },
                   { value: 'register', label: 'Register' },
                 ]}
               />
@@ -313,7 +458,7 @@ export default function AccountScreen() {
                 onSubmitEditing={() => void handleAuthSubmit()}
               />
               <Button
-                label={authMode === 'login' ? 'Sign in' : 'Create account'}
+                label={authMode === 'login' ? 'Sign In' : 'Create Account'}
                 size="lg"
                 loading={authBusy}
                 onPress={() => void handleAuthSubmit()}
@@ -323,17 +468,43 @@ export default function AccountScreen() {
             <>
               <Card padding="md">
                 <SectionTitle
-                  title="Profile details"
+                  title="Profile Details"
+                  ornament
                   right={
-                    <Button
-                      label="Sign out"
-                      variant="danger"
-                      size="sm"
-                      icon={
-                        <LogOut size={13} color={theme.crimson} strokeWidth={2} />
-                      }
-                      onPress={logout}
-                    />
+                    <View style={styles.actionRow}>
+                      <Badge
+                        label={isAdmin ? 'Admin · Full CRUD' : 'Shopper'}
+                        tone={isAdmin ? 'accent' : 'success'}
+                        icon={
+                          isAdmin ? (
+                            <Shield
+                              size={11}
+                              color={theme.primary}
+                              strokeWidth={2}
+                            />
+                          ) : (
+                            <ShoppingBag
+                              size={11}
+                              color={theme.emerald}
+                              strokeWidth={2}
+                            />
+                          )
+                        }
+                      />
+                      <Button
+                        label="Sign Out"
+                        variant="danger"
+                        size="sm"
+                        icon={
+                          <LogOut
+                            size={12}
+                            color={theme.crimson}
+                            strokeWidth={1.8}
+                          />
+                        }
+                        onPress={handleSignOut}
+                      />
+                    </View>
                   }
                 />
                 {userId ? <MonoText>Account ID: {userId}</MonoText> : null}
@@ -358,7 +529,7 @@ export default function AccountScreen() {
                 </View>
                 <View style={styles.endRow}>
                   <Button
-                    label="Save changes"
+                    label="Save Changes"
                     loading={savingProfile}
                     onPress={() => void handleUpdateProfile()}
                   />
@@ -367,9 +538,12 @@ export default function AccountScreen() {
 
               <Card padding="md">
                 <SectionTitle
-                  title={`Shipping profiles (${profiles.length})`}
-                  subtitle="Used for landed-cost and delivery estimates"
-                  right={<MapPin size={17} color={theme.cobalt} strokeWidth={2} />}
+                  title={`Shipping Address (${profiles.length})`}
+                  subtitle="Used for landed-cost and delivery estimates across Morocco"
+                  ornament
+                  right={
+                    <MapPin size={17} color={theme.primary} strokeWidth={1.7} />
+                  }
                 />
 
                 <View style={styles.chipWrap}>
@@ -384,12 +558,15 @@ export default function AccountScreen() {
                       }}
                       style={[
                         styles.cityChip,
-                        { backgroundColor: theme.surfaceSubtle },
+                        {
+                          backgroundColor: theme.surfaceSubtle,
+                          borderColor: theme.borderLight,
+                        },
                       ]}>
                       <Text
                         style={[
                           styles.cityChipText,
-                          { color: theme.inkSecondary },
+                          { color: theme.inkBody },
                         ]}>
                         {preset.city}
                       </Text>
@@ -441,7 +618,7 @@ export default function AccountScreen() {
 
                 <View style={styles.endRow}>
                   <Button
-                    label="Add destination"
+                    label="Add Destination"
                     variant="secondary"
                     loading={savingShipping}
                     onPress={() => void handleCreateShipping()}
@@ -454,7 +631,9 @@ export default function AccountScreen() {
                   <LoadingState label="Loading shipping profiles..." />
                 ) : profiles.length === 0 ? (
                   <EmptyState
-                    icon={<MapPin size={20} color={theme.cobalt} strokeWidth={2} />}
+                    icon={
+                      <MapPin size={20} color={theme.primary} strokeWidth={1.6} />
+                    }
                     title="No shipping destinations yet"
                     description="Tap any Moroccan city preset above and add your default shipping address."
                   />
@@ -467,9 +646,11 @@ export default function AccountScreen() {
                           styles.profileRow,
                           {
                             borderColor: profile.is_default
-                              ? theme.cobalt
+                              ? theme.primary
                               : theme.border,
-                            backgroundColor: theme.canvas,
+                            backgroundColor: profile.is_default
+                              ? theme.surfaceWarm
+                              : theme.surfaceSubtle,
                           },
                         ]}>
                         <View style={styles.rowBetween}>
@@ -482,7 +663,10 @@ export default function AccountScreen() {
                                 : ''}
                             </Text>
                             <View style={styles.tagRow}>
-                              <Badge label={profile.preferred_currency} />
+                              <Badge
+                                label={profile.preferred_currency}
+                                variant="border"
+                              />
                               {profile.is_default ? (
                                 <Badge
                                   label="Default"
@@ -491,7 +675,7 @@ export default function AccountScreen() {
                                     <Check
                                       size={11}
                                       color={theme.emerald}
-                                      strokeWidth={2.5}
+                                      strokeWidth={2.2}
                                     />
                                   }
                                 />
@@ -502,7 +686,7 @@ export default function AccountScreen() {
                           <View style={styles.actionRow}>
                             {!profile.is_default ? (
                               <Button
-                                label="Make default"
+                                label="Make Default"
                                 variant="secondary"
                                 size="sm"
                                 onPress={() =>
@@ -516,9 +700,9 @@ export default function AccountScreen() {
                               size="sm"
                               icon={
                                 <Trash2
-                                  size={13}
+                                  size={12}
                                   color={theme.crimson}
-                                  strokeWidth={2}
+                                  strokeWidth={1.8}
                                 />
                               }
                               onPress={() =>
@@ -536,11 +720,127 @@ export default function AccountScreen() {
           )}
         </View>
 
-        {/* Secondary Column: API Connection */}
+        {/* Secondary Column: Appearance, Role Preview, Admin Directory & API Connection */}
         <View style={isDesktop ? styles.sideCol : styles.fullCol}>
-          <Card padding="md">
+          <Card variant="elevated" padding="md">
             <SectionTitle
-              title="Backend connection"
+              title="Appearance"
+              subtitle={
+                isDark
+                  ? 'Dark purple canvas with light purple actions'
+                  : 'Light lavender canvas with dark purple actions'
+              }
+              right={
+                <AnimatedThemeToggler
+                  size={34}
+                  iconSize={16}
+                  strokeWidth={1.8}
+                  iconColor={theme.primary}
+                />
+              }
+            />
+            <SegmentedControl<ThemePreference>
+              value={themePreference}
+              onChange={handleThemePreferenceChange}
+              options={[
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+                { value: 'system', label: 'System' },
+              ]}
+            />
+          </Card>
+
+          <Card variant="elevated" padding="md">
+            <SectionTitle
+              title="Role & View Preview"
+              subtitle={
+                isAdmin
+                  ? 'Currently signed in with full Admin CRUD access'
+                  : 'Currently browsing the clean Shopper experience'
+              }
+              right={
+                <RefreshCw size={16} color={theme.primary} strokeWidth={1.7} />
+              }
+            />
+            <View style={styles.actionRow}>
+              <Button
+                label={
+                  isAdmin ? 'Switch to Shopper View' : 'Switch to Admin View'
+                }
+                size="sm"
+                loading={switchingRole}
+                icon={
+                  isAdmin ? (
+                    <ShoppingBag
+                      size={13}
+                      color={theme.ctaText}
+                      strokeWidth={1.9}
+                    />
+                  ) : (
+                    <Shield size={13} color={theme.ctaText} strokeWidth={1.9} />
+                  )
+                }
+                onPress={() =>
+                  void handleSwitchRoleView(isAdmin ? 'user' : 'admin')
+                }
+              />
+              <Button
+                label="Welcome Tour"
+                variant="secondary"
+                size="sm"
+                icon={<Compass size={13} color={theme.ink} strokeWidth={1.8} />}
+                onPress={() => router.push('/welcome-carousel')}
+              />
+            </View>
+          </Card>
+
+          {isAdmin && directoryUsers.length > 0 ? (
+            <Card padding="md">
+              <SectionTitle
+                title={`Registered Accounts (${directoryUsers.length})`}
+                subtitle="Visible to admins only"
+                right={
+                  <Users size={16} color={theme.primary} strokeWidth={1.7} />
+                }
+              />
+              <View style={styles.profileList}>
+                {directoryUsers.map((acct) => (
+                  <View
+                    key={acct.id}
+                    style={[
+                      styles.profileRow,
+                      {
+                        borderColor: theme.border,
+                        backgroundColor: theme.surfaceSubtle,
+                      },
+                    ]}>
+                    <View style={styles.rowBetween}>
+                      <View style={styles.titleBlock}>
+                        <Text style={[styles.itemTitle, { color: theme.ink }]}>
+                          {acct.full_name || acct.email}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.healthCopy,
+                            { color: theme.inkSecondary },
+                          ]}>
+                          {acct.email}
+                        </Text>
+                      </View>
+                      <Badge
+                        label={acct.role === 'admin' ? 'Admin' : 'Shopper'}
+                        tone={acct.role === 'admin' ? 'accent' : 'neutral'}
+                      />
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          ) : null}
+
+          <Card variant="warm" padding="md">
+            <SectionTitle
+              title="Backend Connection"
               right={
                 <Badge
                   dot
@@ -569,7 +869,7 @@ export default function AccountScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               leadingIcon={
-                <Server size={15} color={theme.inkTertiary} strokeWidth={2} />
+                <Server size={15} color={theme.inkTertiary} strokeWidth={1.6} />
               }
               helper="When testing on a phone via Expo Go, replace localhost with your computer's local IP."
             />
@@ -584,12 +884,12 @@ export default function AccountScreen() {
             ) : null}
             <View style={styles.actionRow}>
               <Button
-                label="Save & ping"
+                label="Save & Ping"
                 size="sm"
                 onPress={() => void handleSaveApiUrl()}
               />
               <Button
-                label="Reset default"
+                label="Reset Default"
                 variant="ghost"
                 size="sm"
                 onPress={() => {
@@ -645,25 +945,26 @@ const styles = StyleSheet.create({
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
   cityChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   cityChipText: {
     fontSize: 12,
-    fontWeight: '600',
+    letterSpacing: 0.4,
     fontFamily: Fonts.sans,
   },
   profileList: {
-    gap: 8,
+    gap: 10,
   },
   profileRow: {
     borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 12,
+    borderRadius: Radii.none,
+    padding: 14,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -675,16 +976,16 @@ const styles = StyleSheet.create({
   titleBlock: {
     flex: 1,
     minWidth: 160,
-    gap: 5,
+    gap: 6,
   },
   itemTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    letterSpacing: 0.4,
     fontFamily: Fonts.sans,
   },
   tagRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
     alignItems: 'center',
     flexWrap: 'wrap',
   },
@@ -696,7 +997,6 @@ const styles = StyleSheet.create({
   },
   healthCopy: {
     fontSize: 12,
-    fontWeight: '600',
     fontFamily: Fonts.sans,
   },
 });

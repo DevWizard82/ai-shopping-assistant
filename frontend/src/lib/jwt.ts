@@ -1,5 +1,8 @@
+import type { UserRole } from '@/api/types';
+
 export interface JwtPayload {
   sub?: string;
+  role?: UserRole;
   exp?: number;
   iat?: number;
   type?: string;

@@ -27,12 +27,14 @@ async def test_register_creates_user_without_exposing_password(
         "id",
         "email",
         "full_name",
+        "role",
         "is_active",
         "created_at",
         "updated_at",
     }
     assert body["email"] == "new-user@example.com"
     assert body["full_name"] == "New User"
+    assert body["role"] == "user"
     assert body["is_active"] is True
     assert "password" not in body
     assert "hashed_password" not in body

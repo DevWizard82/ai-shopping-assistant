@@ -13,10 +13,33 @@ export interface TokenResponse {
   token_type: 'bearer';
 }
 
+export interface ForgotPasswordRequest {
+  email: string;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  expires_in_minutes: number;
+  delivery: 'smtp' | 'log';
+  dev_reset_url: string | null;
+}
+
+export interface ResetPasswordRequest {
+  token: string;
+  new_password: string;
+}
+
+export interface ResetPasswordResponse {
+  message: string;
+}
+
+export type UserRole = 'user' | 'admin';
+
 export interface UserCreate {
   email: string;
   password: string;
   full_name?: string | null;
+  role?: UserRole;
 }
 
 export interface UserUpdate {
@@ -28,6 +51,7 @@ export interface UserRead {
   id: string;
   email: string;
   full_name: string | null;
+  role: UserRole;
   is_active: boolean;
   created_at: string;
   updated_at: string;

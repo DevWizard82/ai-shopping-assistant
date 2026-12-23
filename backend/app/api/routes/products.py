@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import CacheDep, get_db
+from app.api.dependencies import AdminUser, CacheDep, get_db
 from app.schemas.product import ProductCreate, ProductRead, ProductUpdate
 from app.services import ProductService
 
@@ -25,6 +25,7 @@ def get_product_service(
 )
 async def create_product(
     data: ProductCreate,
+    _admin: AdminUser,
     service: Annotated[ProductService, Depends(get_product_service)],
 ):
     return await service.create_product(data)
@@ -52,6 +53,7 @@ async def get_product(
 async def update_product(
     product_id: UUID,
     data: ProductUpdate,
+    _admin: AdminUser,
     service: Annotated[ProductService, Depends(get_product_service)],
 ):
     return await service.update_product(product_id, data)
@@ -63,6 +65,7 @@ async def update_product(
 )
 async def delete_product(
     product_id: UUID,
+    _admin: AdminUser,
     service: Annotated[ProductService, Depends(get_product_service)],
 ):
     await service.delete_product(product_id)

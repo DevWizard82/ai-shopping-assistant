@@ -88,10 +88,22 @@ def user_factory(client: AsyncClient):
     async def make(
         email: str,
         password: str = TEST_PASSWORD,
+        role: str = "user",
     ) -> tuple[dict, dict[str, str]]:
-        return await register_and_login(client, email, password)
+        return await register_and_login(client, email, password, role=role)
 
     return make
+
+
+@pytest.fixture
+async def admin_user(user_factory) -> tuple[dict, dict[str, str]]:
+    return await user_factory("admin@example.com", role="admin")
+
+
+@pytest.fixture
+async def admin_headers(admin_user) -> dict[str, str]:
+    _, headers = admin_user
+    return headers
 
 
 @pytest.fixture
@@ -105,5 +117,5 @@ async def user_b(user_factory) -> tuple[dict, dict[str, str]]:
 
 
 @pytest.fixture
-async def product(client: AsyncClient) -> dict:
-    return await create_product(client)
+async def product(client: AsyncClient, admin_headers: dict[str, str]) -> dict:
+    return await create_product(client, headers=admin_headers)

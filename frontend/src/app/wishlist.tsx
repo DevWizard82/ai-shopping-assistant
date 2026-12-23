@@ -130,15 +130,16 @@ export default function WishlistScreen() {
   if (!isAuthenticated) {
     return (
       <ScreenShell
+        eyebrow="SAVED CURATION"
         title="Wishlist"
         subtitle="Track your shortlisted products and watch their lowest MAD offers">
         <EmptyState
-          icon={<Lock size={22} color={theme.cobalt} strokeWidth={2} />}
+          icon={<Lock size={22} color={theme.primary} strokeWidth={1.6} />}
           title="Sign in to view your wishlist"
           description="Your saved shortlist syncs to your account so you can monitor price drops across retailers."
           action={
             <Button
-              label="Sign in on Account"
+              label="Sign In on Account"
               onPress={() => router.push('/account')}
             />
           }
@@ -149,13 +150,14 @@ export default function WishlistScreen() {
 
   return (
     <ScreenShell
+      eyebrow="SAVED CURATION"
       title="Wishlist"
       subtitle="Shortlisted products paired with their current lowest tracked offer"
       refreshing={loading}
       onRefresh={() => void loadWishlist()}
       rightAction={
         <Button
-          label="Browse catalogue"
+          label="Browse Catalogue"
           variant="secondary"
           size="sm"
           onPress={() => router.push('/catalog')}
@@ -173,12 +175,12 @@ export default function WishlistScreen() {
         <LoadingState label="Loading saved items..." />
       ) : items.length === 0 ? (
         <EmptyState
-          icon={<Heart size={22} color={theme.cobalt} strokeWidth={2} />}
+          icon={<Heart size={22} color={theme.secondary} strokeWidth={1.6} />}
           title="Your shortlist is empty"
           description="Save products from Discover or Catalogue to keep an eye on their best available prices."
           action={
             <Button
-              label="Explore catalogue"
+              label="Explore Catalogue"
               onPress={() => router.push('/catalog')}
             />
           }
@@ -189,59 +191,77 @@ export default function WishlistScreen() {
             const product = productMap.get(item.product_id);
             const offers = offersByProduct.get(item.product_id) ?? [];
             const lowest = offers[0] ?? null;
+            const monogram = (product?.brand || product?.name || 'OF')
+              .slice(0, 2)
+              .toUpperCase();
 
             return (
               <Card
                 key={item.id}
                 padding="md"
                 style={isDesktop ? styles.gridCard : undefined}>
-                <View style={styles.rowBetween}>
+                <View style={styles.cardTop}>
+                  <View
+                    style={[
+                      styles.miniSwatch,
+                      {
+                        backgroundColor: theme.surfaceWarm,
+                        borderColor: theme.border,
+                      },
+                    ]}>
+                    <Text
+                      style={[styles.miniMonogram, { color: theme.primary }]}>
+                      {monogram}
+                    </Text>
+                  </View>
+
                   <View style={styles.titleBlock}>
-                    <Text style={[styles.itemTitle, { color: theme.ink }]}>
+                    {product?.brand ? (
+                      <Text style={[styles.brandText, { color: theme.ink }]}>
+                        {product.brand}
+                      </Text>
+                    ) : null}
+                    <Text style={[styles.itemTitle, { color: theme.inkBody }]}>
                       {product?.name ?? 'Saved product'}
                     </Text>
                     <View style={styles.tagRow}>
-                      {product?.brand ? (
-                        <Text
-                          style={[
-                            styles.brandText,
-                            { color: theme.inkSecondary },
-                          ]}>
-                          {product.brand}
-                        </Text>
-                      ) : null}
                       {product?.category ? (
-                        <Badge label={product.category} />
+                        <Badge label={product.category} variant="border" />
                       ) : null}
+                      {lowest ? (
+                        <PriceText size="md">
+                          {formatMoney(lowest.price, lowest.currency)}
+                        </PriceText>
+                      ) : (
+                        <Badge label="No offers" />
+                      )}
                     </View>
-                  </View>
-
-                  {lowest ? (
-                    <View style={styles.priceBlock}>
+                    {lowest ? (
                       <Text
                         style={[
                           styles.priceCaption,
                           { color: theme.inkTertiary },
                         ]}>
-                        Lowest of {offers.length}
+                        Lowest of {offers.length}{' '}
+                        {offers.length === 1 ? 'offer' : 'offers'}
                       </Text>
-                      <PriceText size="lg" tone="emerald">
-                        {formatMoney(lowest.price, lowest.currency)}
-                      </PriceText>
-                    </View>
-                  ) : (
-                    <Badge label="No offers" />
-                  )}
+                    ) : null}
+                  </View>
                 </View>
 
-                <View style={styles.footerRow}>
+                <View
+                  style={[styles.footerRow, { borderTopColor: theme.border }]}>
                   <MonoText>Saved {formatShortDate(item.created_at)}</MonoText>
                   <Button
                     label="Remove"
                     variant="danger"
                     size="sm"
                     icon={
-                      <Trash2 size={13} color={theme.crimson} strokeWidth={2} />
+                      <Trash2
+                        size={12}
+                        color={theme.crimson}
+                        strokeWidth={1.8}
+                      />
                     }
                     onPress={() => void handleRemove(item.id)}
                   />
@@ -253,19 +273,20 @@ export default function WishlistScreen() {
       )}
 
       {unsavedProducts.length > 0 ? (
-        <Card variant="subtle" padding="md">
+        <Card variant="warm" padding="md">
           <SectionTitle
-            title="Quick add from catalogue"
+            title="Quick Add from Catalogue"
             subtitle="One tap to shortlist any tracked product"
+            ornament
           />
           <View style={styles.chipWrap}>
             {unsavedProducts.slice(0, 8).map((p) => (
               <Button
                 key={p.id}
                 label={p.name}
-                variant="secondary"
+                variant="ghost"
                 size="sm"
-                icon={<Plus size={13} color={theme.ink} strokeWidth={2.2} />}
+                icon={<Plus size={12} color={theme.ink} strokeWidth={1.8} />}
                 onPress={() => void handleQuickAdd(p.id)}
               />
             ))}
@@ -286,52 +307,64 @@ const styles = StyleSheet.create({
     width: '48.5%',
     minWidth: 320,
     flexGrow: 1,
+    justifyContent: 'space-between',
   },
   listGap: {
     gap: Spacing.three,
   },
-  rowBetween: {
+  cardTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
     gap: Spacing.three,
+  },
+  miniSwatch: {
+    width: 78,
+    height: 98,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniMonogram: {
+    fontSize: 24,
+    fontStyle: 'italic',
+    fontWeight: '700',
+    letterSpacing: 2,
+    fontFamily: Fonts.editorial,
   },
   titleBlock: {
     flex: 1,
-    gap: 6,
-  },
-  priceBlock: {
-    alignItems: 'flex-end',
-    gap: 2,
+    gap: 5,
   },
   priceCaption: {
     fontSize: 11,
-    fontWeight: '600',
+    letterSpacing: 0.4,
     fontFamily: Fonts.sans,
   },
   itemTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.25,
+    fontSize: 15,
+    lineHeight: 21,
     fontFamily: Fonts.sans,
   },
   brandText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    letterSpacing: 2.2,
+    textTransform: 'uppercase',
     fontFamily: Fonts.sans,
   },
   tagRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
     alignItems: 'center',
+    marginTop: 2,
   },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    marginTop: 4,
+    paddingTop: Spacing.two + 4,
+    borderTopWidth: 1,
   },
   chipWrap: {
     flexDirection: 'row',

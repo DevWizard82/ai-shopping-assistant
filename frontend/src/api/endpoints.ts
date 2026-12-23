@@ -3,6 +3,8 @@ import type {
   AgentRunCreate,
   AgentRunExecutionUpdate,
   AgentRunRead,
+  ForgotPasswordRequest,
+  ForgotPasswordResponse,
   HealthResponse,
   ListingCreate,
   ListingRead,
@@ -13,6 +15,8 @@ import type {
   ProductCreate,
   ProductRead,
   ProductUpdate,
+  ResetPasswordRequest,
+  ResetPasswordResponse,
   RetailerCreate,
   RetailerRead,
   RetailerUpdate,
@@ -41,9 +45,22 @@ export const authApi = {
     apiRequest<UserRead>('/auth/register', { method: 'POST', body: data }),
   login: (data: LoginRequest) =>
     apiRequest<TokenResponse>('/auth/login', { method: 'POST', body: data }),
+  me: () => apiRequest<UserRead>('/auth/me'),
+  forgotPassword: (data: ForgotPasswordRequest) =>
+    apiRequest<ForgotPasswordResponse>('/auth/forgot-password', {
+      method: 'POST',
+      body: data,
+    }),
+  resetPassword: (data: ResetPasswordRequest) =>
+    apiRequest<ResetPasswordResponse>('/auth/reset-password', {
+      method: 'POST',
+      body: data,
+    }),
 };
 
 export const usersApi = {
+  list: (skip = 0, limit = 50) =>
+    apiRequest<UserRead[]>('/users/', { query: { skip, limit } }),
   get: (userId: string) => apiRequest<UserRead>(`/users/${userId}`),
   update: (userId: string, data: UserUpdate) =>
     apiRequest<UserRead>(`/users/${userId}`, { method: 'PATCH', body: data }),

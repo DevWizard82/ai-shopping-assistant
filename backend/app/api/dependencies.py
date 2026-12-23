@@ -5,7 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cache.service import CacheService
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models import User
@@ -36,6 +36,15 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+async def get_current_admin(current_user: CurrentUser) -> User:
+    if current_user.role != "admin":
+        raise ForbiddenError("Admin privileges required")
+    return current_user
+
+
+AdminUser = Annotated[User, Depends(get_current_admin)]
+
+
 async def get_cache(request: Request) -> CacheService:
     return request.app.state.cache
 
@@ -43,10 +52,12 @@ async def get_cache(request: Request) -> CacheService:
 CacheDep = Annotated[CacheService, Depends(get_cache)]
 
 __all__ = [
+    "AdminUser",
     "CacheDep",
     "CurrentUser",
     "bearer_scheme",
     "get_cache",
+    "get_current_admin",
     "get_current_user",
     "get_db",
 ]

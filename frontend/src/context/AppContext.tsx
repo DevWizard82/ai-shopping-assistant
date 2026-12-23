@@ -16,12 +16,15 @@ import {
   usersApi,
   type HealthResponse,
   type UserRead,
+  type UserRole,
 } from '@/api';
 import { decodeJwtPayload, isTokenExpired } from '@/lib/jwt';
 import { storage } from '@/lib/storage';
 
 const STORAGE_TOKEN_KEY = 'aisa_access_token';
 const STORAGE_API_URL_KEY = 'aisa_api_base_url';
+const STORAGE_ONBOARDING_KEY = 'aisa_onboarding_seen';
+const STORAGE_NEEDS_TOUR_KEY = 'aisa_needs_tour';
 
 export interface HealthState {
   status: 'idle' | 'checking' | 'online' | 'offline';
@@ -36,8 +39,16 @@ interface AppContextValue {
   token: string | null;
   userId: string | null;
   user: UserRead | null;
+  role: UserRole | null;
+  isAdmin: boolean;
+  isShopper: boolean;
   isAuthenticated: boolean;
   isBootstrapping: boolean;
+  storageReady: boolean;
+  hasSeenOnboarding: boolean;
+  needsTour: boolean;
+  completeOnboarding: () => void;
+  resetOnboarding: () => void;
   health: HealthState;
   checkHealth: (overrideUrl?: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
@@ -45,7 +56,9 @@ interface AppContextValue {
     email: string,
     password: string,
     fullName?: string,
+    role?: UserRole,
   ) => Promise<void>;
+  loginAsDemo: (role: UserRole) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   setUser: (user: UserRead | null) => void;
@@ -57,6 +70,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [apiBaseUrl, setApiBaseUrlState] = useState<string>(DEFAULT_API_BASE_URL);
   const [token, setToken] = useState<string | null>(null);
   const [storageReady, setStorageReady] = useState<boolean>(false);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean>(false);
+  const [needsTour, setNeedsTour] = useState<boolean>(false);
 
   const [user, setUser] = useState<UserRead | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
@@ -66,16 +81,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     error: null,
   });
 
-  const userId = useMemo(() => {
+  const decodedToken = useMemo(() => {
     if (!token) return null;
-    return decodeJwtPayload(token)?.sub ?? null;
+    return decodeJwtPayload(token);
   }, [token]);
+
+  const userId = decodedToken?.sub ?? null;
+
+  const role: UserRole | null = useMemo(() => {
+    if (!token) return null;
+    return user?.role ?? decodedToken?.role ?? 'user';
+  }, [token, user, decodedToken]);
+
+  const isAdmin = role === 'admin';
+  const isShopper = role === 'user';
 
   const logout = useCallback(() => {
     storage.removeItem(STORAGE_TOKEN_KEY);
+    storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
     configureApiClient({ token: null });
     setToken(null);
     setUser(null);
+    setNeedsTour(false);
   }, []);
 
   useEffect(() => {
@@ -98,6 +125,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     storage.removeItem(STORAGE_API_URL_KEY);
     configureApiClient({ baseUrl: DEFAULT_API_BASE_URL });
     setApiBaseUrlState(DEFAULT_API_BASE_URL);
+  }, []);
+
+  const completeOnboarding = useCallback(() => {
+    storage.setItem(STORAGE_ONBOARDING_KEY, '1');
+    storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
+    setHasSeenOnboarding(true);
+    setNeedsTour(false);
+  }, []);
+
+  const resetOnboarding = useCallback(() => {
+    storage.removeItem(STORAGE_ONBOARDING_KEY);
+    setHasSeenOnboarding(false);
   }, []);
 
   const checkHealth = useCallback(
@@ -148,6 +187,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setToken(savedToken);
       }
     }
+    const onboardingSeen = storage.getItem(STORAGE_ONBOARDING_KEY) === '1';
+    const pendingTour = storage.getItem(STORAGE_NEEDS_TOUR_KEY) === '1';
+    setHasSeenOnboarding(onboardingSeen);
+    setNeedsTour(Boolean(savedToken && !isTokenExpired(savedToken) && pendingTour));
     setStorageReady(true);
   }, []);
 
@@ -182,6 +225,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       email: email.trim(),
       password,
     });
+    storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
+    setNeedsTour(false);
     storage.setItem(STORAGE_TOKEN_KEY, res.access_token);
     configureApiClient({ token: res.access_token });
     setToken(res.access_token);
@@ -198,16 +243,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, fullName?: string) => {
+    async (
+      email: string,
+      password: string,
+      fullName?: string,
+      desiredRole: UserRole = 'user',
+    ) => {
       const created = await authApi.register({
         email: email.trim(),
         password,
         full_name: fullName?.trim() || null,
+        role: desiredRole,
       });
-      await login(email, password);
+      const res = await authApi.login({
+        email: email.trim(),
+        password,
+      });
+      storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
+      storage.setItem(STORAGE_ONBOARDING_KEY, '1');
+      setNeedsTour(false);
+      setHasSeenOnboarding(true);
+      storage.setItem(STORAGE_TOKEN_KEY, res.access_token);
+      configureApiClient({ token: res.access_token });
+      setToken(res.access_token);
       setUser(created);
     },
-    [login],
+    [],
+  );
+
+  const loginAsDemo = useCallback(
+    async (desiredRole: UserRole) => {
+      const email =
+        desiredRole === 'admin' ? 'admin@shopai.ma' : 'shopper@shopai.ma';
+      const password = 'ShopAI2026!';
+      const name = desiredRole === 'admin' ? 'Studio Admin' : 'Salma Benali';
+      try {
+        await login(email, password);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          await register(email, password, name, desiredRole);
+          completeOnboarding();
+        } else {
+          throw err;
+        }
+      }
+    },
+    [login, register, completeOnboarding],
   );
 
   const value = useMemo<AppContextValue>(
@@ -218,12 +299,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       token,
       userId,
       user,
+      role,
+      isAdmin,
+      isShopper,
       isAuthenticated: Boolean(token),
       isBootstrapping,
+      storageReady,
+      hasSeenOnboarding,
+      needsTour,
+      completeOnboarding,
+      resetOnboarding,
       health,
       checkHealth,
       login,
       register,
+      loginAsDemo,
       logout,
       refreshUser,
       setUser,
@@ -235,11 +325,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       token,
       userId,
       user,
+      role,
+      isAdmin,
+      isShopper,
       isBootstrapping,
+      storageReady,
+      hasSeenOnboarding,
+      needsTour,
+      completeOnboarding,
+      resetOnboarding,
       health,
       checkHealth,
       login,
       register,
+      loginAsDemo,
       logout,
       refreshUser,
     ],

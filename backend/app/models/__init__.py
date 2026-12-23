@@ -52,6 +52,9 @@ class User(UUIDMixin, TimestampMixin, Base):
     )
     hashed_password: Mapped[str | None] = mapped_column(String(255))
     full_name: Mapped[str | None] = mapped_column(String(150))
+    role: Mapped[str] = mapped_column(
+        String(20), default="user", server_default="user", nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     shopping_sessions: Mapped[list["ShoppingSession"]] = relationship(

@@ -46,7 +46,8 @@ const STATUS_OPTIONS = ['pending', 'open', 'in_progress', 'completed'] as const;
 const PROMPT_IDEAS = [
   {
     label: 'ANC headphones under 3,500 MAD',
-    query: 'Wireless noise-cancelling headphones with local warranty in Casablanca',
+    query:
+      'Wireless noise-cancelling headphones with local warranty in Casablanca',
     min: '2000',
     max: '3500',
   },
@@ -67,7 +68,7 @@ const PROMPT_IDEAS = [
 export default function SessionsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isAuthenticated, apiBaseUrl } = useApp();
+  const { isAuthenticated, isAdmin, apiBaseUrl } = useApp();
 
   const [sessions, setSessions] = useState<ShoppingSessionRead[]>([]);
   const [listings, setListings] = useState<ListingRead[]>([]);
@@ -258,8 +259,7 @@ export default function SessionsScreen() {
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message:
-          err instanceof Error ? err.message : 'Could not attach offer',
+        message: err instanceof Error ? err.message : 'Could not attach offer',
       });
     } finally {
       setSubmitting(false);
@@ -287,8 +287,7 @@ export default function SessionsScreen() {
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        message:
-          err instanceof Error ? err.message : 'Could not log agent run',
+        message: err instanceof Error ? err.message : 'Could not log agent run',
       });
     } finally {
       setSubmitting(false);
@@ -298,15 +297,16 @@ export default function SessionsScreen() {
   if (!isAuthenticated) {
     return (
       <ScreenShell
-        title="Shopping sessions"
+        eyebrow="AI CONCIERGE"
+        title="Shopping Sessions"
         subtitle="Brief the assistant with your requirements, budget, and compare ranked matches">
         <EmptyState
-          icon={<Lock size={22} color={theme.cobalt} strokeWidth={2} />}
-          title="Sign in to access shopping sessions"
+          icon={<Lock size={22} color={theme.primary} strokeWidth={1.6} />}
+          title="Sign in to access sessions"
           description="Sessions, ranked search results, and agent execution logs are private to your account."
           action={
             <Button
-              label="Sign in on Account"
+              label="Sign In on Account"
               onPress={() => router.push('/account')}
             />
           }
@@ -317,8 +317,13 @@ export default function SessionsScreen() {
 
   return (
     <ScreenShell
-      title="Shopping sessions"
-      subtitle="Create structured shopping briefs and inspect ranked offers and agent runs"
+      eyebrow="AI CONCIERGE"
+      title={isAdmin ? 'Shopping Sessions' : 'AI Shopping Briefs'}
+      subtitle={
+        isAdmin
+          ? 'Create structured shopping briefs and inspect ranked retail matches and agent runs'
+          : 'Describe what you want to buy with your MAD budget and review curated offer matches'
+      }
       refreshing={loading}
       onRefresh={() => void loadSessions()}>
       {feedback ? (
@@ -329,11 +334,12 @@ export default function SessionsScreen() {
         />
       ) : null}
 
-      {/* Brief Composer */}
-      <Card variant="elevated" padding="lg">
+      {/* Editorial Brief Composer */}
+      <Card variant="warm" padding="lg">
         <SectionTitle
-          title="Start a shopping brief"
-          subtitle="Pick a preset or describe what you want to buy with an optional MAD budget"
+          title="Start a Shopping Brief"
+          subtitle="Pick a curated preset or describe what you want to buy with an optional MAD budget"
+          ornament
         />
 
         <View style={styles.chipWrap}>
@@ -348,11 +354,12 @@ export default function SessionsScreen() {
               style={[
                 styles.ideaChip,
                 {
-                  backgroundColor: theme.cobaltSoft,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
                 },
               ]}>
-              <Sparkles size={12} color={theme.cobaltInk} strokeWidth={2.2} />
-              <Text style={[styles.ideaChipText, { color: theme.cobaltInk }]}>
+              <Sparkles size={12} color={theme.secondary} strokeWidth={1.8} />
+              <Text style={[styles.ideaChipText, { color: theme.inkBody }]}>
                 {idea.label}
               </Text>
             </Pressable>
@@ -397,15 +404,15 @@ export default function SessionsScreen() {
             />
           </View>
           <Button
-            label="Launch session"
-            icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.2} />}
+            label="Launch Session"
+            icon={<Plus size={14} color={theme.ctaText} strokeWidth={1.8} />}
             loading={submitting}
             onPress={() => void handleCreateSession()}
           />
         </View>
       </Card>
 
-      {/* Filter Pills */}
+      {/* Open Fashion Pill Filters */}
       <View style={styles.filterRow}>
         {(['all', ...STATUS_OPTIONS] as const).map((status) => {
           const active = statusFilter === status;
@@ -420,14 +427,14 @@ export default function SessionsScreen() {
               style={[
                 styles.filterPill,
                 {
-                  backgroundColor: active ? theme.cobalt : theme.surface,
-                  borderColor: active ? theme.cobalt : theme.border,
+                  backgroundColor: active ? theme.ctaBg : theme.surface,
+                  borderColor: active ? theme.ctaBg : theme.borderLight,
                 },
               ]}>
               <Text
                 style={[
                   styles.filterPillText,
-                  { color: active ? '#FFFFFF' : theme.inkSecondary },
+                  { color: active ? theme.ctaText : theme.inkSecondary },
                 ]}>
                 {label}
               </Text>
@@ -440,7 +447,7 @@ export default function SessionsScreen() {
         <LoadingState label="Loading shopping sessions..." />
       ) : filteredSessions.length === 0 ? (
         <EmptyState
-          icon={<Sparkles size={22} color={theme.cobalt} strokeWidth={2} />}
+          icon={<Sparkles size={22} color={theme.primary} strokeWidth={1.6} />}
           title="No shopping sessions yet"
           description="Launch a brief above to organize ranked product matches and agent runs."
         />
@@ -470,10 +477,11 @@ export default function SessionsScreen() {
                       />
                       {session.budget_min || session.budget_max ? (
                         <Badge
-                          label={`Budget ${session.budget_min ?? '0'} to ${session.budget_max ?? 'open'} ${session.currency}`}
+                          label={`Budget ${session.budget_min ?? '0'} – ${session.budget_max ?? 'open'} ${session.currency}`}
+                          variant="border"
                         />
                       ) : (
-                        <Badge label={session.currency} />
+                        <Badge label={session.currency} variant="border" />
                       )}
                       <MonoText>{formatShortDate(session.created_at)}</MonoText>
                     </View>
@@ -481,14 +489,30 @@ export default function SessionsScreen() {
 
                   <View style={styles.actionRow}>
                     <Button
-                      label={expanded ? 'Hide workbench' : 'Open workbench'}
+                      label={
+                        isAdmin
+                          ? expanded
+                            ? 'Hide Workbench'
+                            : 'Open Workbench'
+                          : expanded
+                            ? 'Hide Matches'
+                            : 'View Matches'
+                      }
                       variant="secondary"
                       size="sm"
                       icon={
                         expanded ? (
-                          <ChevronUp size={14} color={theme.ink} strokeWidth={2} />
+                          <ChevronUp
+                            size={13}
+                            color={theme.ink}
+                            strokeWidth={1.8}
+                          />
                         ) : (
-                          <ChevronDown size={14} color={theme.ink} strokeWidth={2} />
+                          <ChevronDown
+                            size={13}
+                            color={theme.ink}
+                            strokeWidth={1.8}
+                          />
                         )
                       }
                       onPress={() => void handleToggleExpand(session.id)}
@@ -499,9 +523,9 @@ export default function SessionsScreen() {
                       size="sm"
                       icon={
                         <Trash2
-                          size={13}
+                          size={12}
                           color={theme.crimson}
-                          strokeWidth={2}
+                          strokeWidth={1.8}
                         />
                       }
                       onPress={() => void handleDeleteSession(session.id)}
@@ -515,7 +539,7 @@ export default function SessionsScreen() {
                       styles.statusSwitchLabel,
                       { color: theme.inkTertiary },
                     ]}>
-                    Stage
+                    STAGE
                   </Text>
                   {STATUS_OPTIONS.map((st) => {
                     const current = session.status === st;
@@ -527,18 +551,18 @@ export default function SessionsScreen() {
                           styles.stagePill,
                           {
                             backgroundColor: current
-                              ? theme.cobaltSoft
+                              ? theme.surfaceWarm
                               : theme.surfaceSubtle,
+                            borderColor: current
+                              ? theme.primary
+                              : theme.borderLight,
                           },
                         ]}>
                         <Text
                           style={[
                             styles.stagePillText,
                             {
-                              color: current
-                                ? theme.cobaltInk
-                                : theme.inkSecondary,
-                              fontWeight: current ? '700' : '500',
+                              color: current ? theme.ink : theme.inkSecondary,
                             },
                           ]}>
                           {st.replace('_', ' ')}
@@ -552,21 +576,42 @@ export default function SessionsScreen() {
                   <View style={styles.workbenchWrap}>
                     <Divider />
                     {loadingDetails ? (
-                      <LoadingState label="Loading ranked results and agent runs..." />
+                      <LoadingState
+                        label={
+                          isAdmin
+                            ? 'Loading ranked results and agent runs...'
+                            : 'Loading matched offers...'
+                        }
+                      />
                     ) : (
                       <>
                         {/* Ranked Offers */}
                         <View style={styles.subSection}>
                           <SectionTitle
-                            title={`Ranked search results (${results.length})`}
+                            title={
+                              isAdmin
+                                ? `Ranked Search Results (${results.length})`
+                                : `Matched Offers (${results.length})`
+                            }
                             right={
                               <ListChecks
                                 size={16}
-                                color={theme.cobalt}
-                                strokeWidth={2}
+                                color={theme.primary}
+                                strokeWidth={1.7}
                               />
                             }
                           />
+
+                          {results.length === 0 && !isAdmin ? (
+                            <Text
+                              style={[
+                                styles.descText,
+                                { color: theme.inkSecondary },
+                              ]}>
+                              No matched offers yet — curated Moroccan retailer
+                              matches for this brief will appear here.
+                            </Text>
+                          ) : null}
 
                           {results.length > 0 ? (
                             <View style={styles.nestedList}>
@@ -585,7 +630,7 @@ export default function SessionsScreen() {
                                       styles.nestedRow,
                                       {
                                         borderColor: theme.border,
-                                        backgroundColor: theme.canvas,
+                                        backgroundColor: theme.surfaceSubtle,
                                       },
                                     ]}>
                                     <View style={styles.rowBetween}>
@@ -623,25 +668,29 @@ export default function SessionsScreen() {
 
                                       <View style={styles.rightStack}>
                                         {r.captured_price ? (
-                                          <PriceText tone="emerald">
+                                          <PriceText>
                                             {formatMoney(
                                               r.captured_price,
                                               r.captured_currency ?? 'MAD',
                                             )}
                                           </PriceText>
                                         ) : null}
-                                        <Button
-                                          label="Remove"
-                                          variant="danger"
-                                          size="sm"
-                                          onPress={() =>
-                                            void searchResultsApi
-                                              .remove(r.id)
-                                              .then(() =>
-                                                loadSessionDetails(session.id),
-                                              )
-                                          }
-                                        />
+                                        {isAdmin ? (
+                                          <Button
+                                            label="Remove"
+                                            variant="danger"
+                                            size="sm"
+                                            onPress={() =>
+                                              void searchResultsApi
+                                                .remove(r.id)
+                                                .then(() =>
+                                                  loadSessionDetails(
+                                                    session.id,
+                                                  ),
+                                                )
+                                            }
+                                          />
+                                        ) : null}
                                       </View>
                                     </View>
                                   </View>
@@ -650,132 +699,142 @@ export default function SessionsScreen() {
                             </View>
                           ) : null}
 
-                          {listings.length > 0 ? (
-                            <View style={styles.chipWrap}>
-                              {listings.slice(0, 6).map((l) => (
-                                <Button
-                                  key={l.id}
-                                  label={`${l.title.slice(0, 24)} (${formatMoney(l.price, l.currency)})`}
-                                  size="sm"
-                                  variant={
-                                    selectedListingId === l.id
-                                      ? 'primary'
-                                      : 'secondary'
-                                  }
-                                  onPress={() => setSelectedListingId(l.id)}
-                                />
-                              ))}
-                            </View>
-                          ) : null}
+                          {isAdmin ? (
+                            <>
+                              {listings.length > 0 ? (
+                                <View style={styles.chipWrap}>
+                                  {listings.slice(0, 6).map((l) => (
+                                    <Button
+                                      key={l.id}
+                                      label={`${l.title.slice(0, 24)} (${formatMoney(l.price, l.currency)})`}
+                                      size="sm"
+                                      variant={
+                                        selectedListingId === l.id
+                                          ? 'primary'
+                                          : 'secondary'
+                                      }
+                                      onPress={() => setSelectedListingId(l.id)}
+                                    />
+                                  ))}
+                                </View>
+                              ) : null}
 
-                          <View style={styles.budgetRow}>
-                            <View style={styles.smallCol}>
-                              <Field
-                                label="Rank"
-                                value={resultRank}
-                                onChangeText={setResultRank}
-                                keyboardType="number-pad"
-                              />
-                            </View>
-                            <View style={styles.smallCol}>
-                              <Field
-                                label="Score (0-1)"
-                                value={resultScore}
-                                onChangeText={setResultScore}
-                                keyboardType="decimal-pad"
-                              />
-                            </View>
-                            <View style={styles.flexOne}>
-                              <Field
-                                label="Evaluation note"
-                                value={resultNotes}
-                                onChangeText={setResultNotes}
-                                placeholder="Lowest price with 12-month warranty"
-                              />
-                            </View>
-                            <Button
-                              label="Attach offer"
-                              variant="secondary"
-                              loading={submitting}
-                              onPress={() => void handleAttachResult(session.id)}
-                            />
-                          </View>
-                        </View>
-
-                        <Divider />
-
-                        {/* Agent Runs */}
-                        <View style={styles.subSection}>
-                          <SectionTitle
-                            title={`Agent execution log (${agentRuns.length})`}
-                            right={
-                              <Bot
-                                size={16}
-                                color={theme.cobalt}
-                                strokeWidth={2}
-                              />
-                            }
-                          />
-
-                          {agentRuns.map((run) => (
-                            <View
-                              key={run.id}
-                              style={[
-                                styles.nestedRow,
-                                {
-                                  borderColor: theme.border,
-                                  backgroundColor: theme.canvas,
-                                },
-                              ]}>
-                              <View style={styles.rowBetween}>
-                                <View style={styles.titleBlock}>
-                                  <View style={styles.tagRow}>
-                                    <Text
-                                      style={[
-                                        styles.nestedTitle,
-                                        { color: theme.ink },
-                                      ]}>
-                                      {run.agent_name}
-                                    </Text>
-                                    <Badge label={run.status} dot />
-                                  </View>
-                                  <MonoText>{run.id}</MonoText>
+                              <View style={styles.budgetRow}>
+                                <View style={styles.smallCol}>
+                                  <Field
+                                    label="Rank"
+                                    value={resultRank}
+                                    onChangeText={setResultRank}
+                                    keyboardType="number-pad"
+                                  />
+                                </View>
+                                <View style={styles.smallCol}>
+                                  <Field
+                                    label="Score (0-1)"
+                                    value={resultScore}
+                                    onChangeText={setResultScore}
+                                    keyboardType="decimal-pad"
+                                  />
+                                </View>
+                                <View style={styles.flexOne}>
+                                  <Field
+                                    label="Evaluation note"
+                                    value={resultNotes}
+                                    onChangeText={setResultNotes}
+                                    placeholder="Lowest price with 12-month warranty"
+                                  />
                                 </View>
                                 <Button
-                                  label="Delete"
-                                  variant="danger"
-                                  size="sm"
+                                  label="Attach Offer"
+                                  variant="secondary"
+                                  loading={submitting}
                                   onPress={() =>
-                                    void agentRunsApi
-                                      .remove(run.id)
-                                      .then(() =>
-                                        loadSessionDetails(session.id),
-                                      )
+                                    void handleAttachResult(session.id)
+                                  }
+                                />
+                              </View>
+                            </>
+                          ) : null}
+                        </View>
+
+                        {isAdmin ? (
+                          <>
+                            <Divider />
+
+                            {/* Agent Runs (Admin Workbench) */}
+                            <View style={styles.subSection}>
+                              <SectionTitle
+                                title={`Agent Execution Log (${agentRuns.length})`}
+                                right={
+                                  <Bot
+                                    size={16}
+                                    color={theme.primary}
+                                    strokeWidth={1.7}
+                                  />
+                                }
+                              />
+
+                              {agentRuns.map((run) => (
+                                <View
+                                  key={run.id}
+                                  style={[
+                                    styles.nestedRow,
+                                    {
+                                      borderColor: theme.border,
+                                      backgroundColor: theme.surfaceSubtle,
+                                    },
+                                  ]}>
+                                  <View style={styles.rowBetween}>
+                                    <View style={styles.titleBlock}>
+                                      <View style={styles.tagRow}>
+                                        <Text
+                                          style={[
+                                            styles.nestedTitle,
+                                            { color: theme.ink },
+                                          ]}>
+                                          {run.agent_name}
+                                        </Text>
+                                        <Badge label={run.status} dot />
+                                      </View>
+                                      <MonoText>{run.id}</MonoText>
+                                    </View>
+                                    <Button
+                                      label="Delete"
+                                      variant="danger"
+                                      size="sm"
+                                      onPress={() =>
+                                        void agentRunsApi
+                                          .remove(run.id)
+                                          .then(() =>
+                                            loadSessionDetails(session.id),
+                                          )
+                                      }
+                                    />
+                                  </View>
+                                </View>
+                              ))}
+
+                              <View style={styles.budgetRow}>
+                                <View style={styles.flexOne}>
+                                  <Field
+                                    label="Record agent run"
+                                    value={agentName}
+                                    onChangeText={setAgentName}
+                                    placeholder="price_comparison_agent"
+                                  />
+                                </View>
+                                <Button
+                                  label="Log Run"
+                                  variant="secondary"
+                                  loading={submitting}
+                                  onPress={() =>
+                                    void handleCreateAgentRun(session.id)
                                   }
                                 />
                               </View>
                             </View>
-                          ))}
-
-                          <View style={styles.budgetRow}>
-                            <View style={styles.flexOne}>
-                              <Field
-                                label="Record agent run"
-                                value={agentName}
-                                onChangeText={setAgentName}
-                                placeholder="price_comparison_agent"
-                              />
-                            </View>
-                            <Button
-                              label="Log run"
-                              variant="secondary"
-                              loading={submitting}
-                              onPress={() =>
-                                void handleCreateAgentRun(session.id)
-                              }
-                            />
-                          </View>
-                        </View>
+                          </>
+                        ) : null}
                       </>
                     )}
                   </View>
@@ -799,13 +858,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   ideaChipText: {
     fontSize: 12,
-    fontWeight: '600',
+    letterSpacing: 0.2,
     fontFamily: Fonts.sans,
   },
   budgetRow: {
@@ -816,13 +876,13 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1,
-    minWidth: 130,
+    minWidth: 140,
   },
   currencyCol: {
-    width: 88,
+    width: 92,
   },
   smallCol: {
-    width: 90,
+    width: 96,
   },
   filterRow: {
     flexDirection: 'row',
@@ -830,15 +890,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterPill: {
-    borderWidth: 1,
-    borderRadius: Radii.pill,
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   filterPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'capitalize',
+    fontSize: 12,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     fontFamily: Fonts.sans,
   },
   listGap: {
@@ -856,14 +916,9 @@ const styles = StyleSheet.create({
     minWidth: 200,
     gap: 6,
   },
-  rightStack: {
-    alignItems: 'flex-end',
-    gap: 6,
-  },
   itemTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontSize: 16,
+    lineHeight: 23,
     fontFamily: Fonts.sans,
   },
   tagRow: {
@@ -880,23 +935,25 @@ const styles = StyleSheet.create({
   },
   statusSwitchRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 6,
   },
   statusSwitchLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 10,
+    letterSpacing: 1.8,
     marginRight: 4,
     fontFamily: Fonts.sans,
   },
   stagePill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   stagePillText: {
-    fontSize: 12,
+    fontSize: 11,
+    letterSpacing: 0.6,
     textTransform: 'capitalize',
     fontFamily: Fonts.sans,
   },
@@ -911,18 +968,20 @@ const styles = StyleSheet.create({
   },
   nestedRow: {
     borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 12,
-    gap: 6,
+    borderRadius: Radii.none,
+    padding: 13,
   },
   nestedTitle: {
     fontSize: 14,
-    fontWeight: '700',
     fontFamily: Fonts.sans,
   },
   descText: {
     fontSize: 13,
     lineHeight: 19,
     fontFamily: Fonts.sans,
+  },
+  rightStack: {
+    alignItems: 'flex-end',
+    gap: 8,
   },
 });
