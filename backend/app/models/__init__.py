@@ -4,10 +4,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -15,10 +18,20 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.roles import UserRole
 from app.db.base import Base
+
+# JSONB on PostgreSQL, plain JSON on SQLite for the fast test suite.
+# none_as_null keeps Python None as SQL NULL instead of JSON null, so CHECK
+# constraints can distinguish "absent" from a JSON value.
+_JSONPayload = JSON(none_as_null=True).with_variant(
+    JSONB(none_as_null=True), "postgresql"
+)
 
 
 class TimestampMixin:
@@ -47,15 +60,25 @@ class UUIDMixin:
 class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('user', 'curator', 'admin')",
+            name="ck_users_role",
+        ),
+    )
+
     email: Mapped[str] = mapped_column(
         String(255), unique=True, index=True, nullable=False
     )
     hashed_password: Mapped[str | None] = mapped_column(String(255))
     full_name: Mapped[str | None] = mapped_column(String(150))
-    role: Mapped[str] = mapped_column(
-        String(20), default="user", server_default="user", nullable=False
-    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    role: Mapped[str] = mapped_column(
+        String(20),
+        default=UserRole.USER.value,
+        server_default=UserRole.USER.value,
+        nullable=False,
+    )
 
     shopping_sessions: Mapped[list["ShoppingSession"]] = relationship(
         back_populates="user",
@@ -77,6 +100,7 @@ class Retailer(UUIDMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
     website_url: Mapped[str | None] = mapped_column(String(500))
     country_code: Mapped[str | None] = mapped_column(String(2))
+    adapter_slug: Mapped[str | None] = mapped_column(String(50))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     listings: Mapped[list["ProductListing"]] = relationship(back_populates="retailer")
@@ -84,6 +108,13 @@ class Retailer(UUIDMixin, TimestampMixin, Base):
 
 class Product(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "products"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'provisional')",
+            name="ck_products_status",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     brand: Mapped[str | None] = mapped_column(String(150))
@@ -93,10 +124,34 @@ class Product(UUIDMixin, TimestampMixin, Base):
 
     # Flexible product specifications.
     attributes: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", server_default="active", nullable=False
+    )
+
+    # Derived normalization summary (A2.6). Raw fields above stay authoritative.
+    normalized_name: Mapped[str | None] = mapped_column(Text)
+    normalized_brand: Mapped[str | None] = mapped_column(String(150))
+    manufacturer: Mapped[str | None] = mapped_column(String(150))
+    normalization_version: Mapped[str | None] = mapped_column(String(20))
+    normalization_rules_rank: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0", nullable=False
+    )
+    normalization_generation: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0", nullable=False
+    )
+    normalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     listings: Mapped[list["ProductListing"]] = relationship(back_populates="product")
     wishlist_items: Mapped[list["WishlistItem"]] = relationship(
         back_populates="product"
+    )
+    attribute_evidence: Mapped[list["ProductAttributeEvidence"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+    )
+    identifier_claims: Mapped[list["ProductIdentifierClaim"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
     )
 
 
@@ -108,6 +163,13 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
             "retailer_id",
             "external_id",
             name="uq_listing_retailer_external_id",
+        ),
+        Index(
+            "uq_listing_retailer_url_key",
+            "retailer_id",
+            "url_key",
+            unique=True,
+            postgresql_where=text("external_id IS NULL"),
         ),
     )
 
@@ -123,6 +185,7 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
     )
 
     external_id: Mapped[str | None] = mapped_column(String(255))
+    url_key: Mapped[str | None] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
 
@@ -299,3 +362,485 @@ class AgentRun(UUIDMixin, Base):
     session: Mapped["ShoppingSession | None"] = relationship(
         back_populates="agent_runs"
     )
+
+
+class ProductAttributeEvidence(UUIDMixin, Base):
+    """Append-only provenance record for one attribute observation."""
+
+    __tablename__ = "product_attribute_evidence"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "product_id",
+            "evidence_hash",
+            name="uq_attribute_evidence_product_hash",
+        ),
+        CheckConstraint(
+            "payload_kind IN ('valid', 'invalid')",
+            name="ck_attribute_evidence_payload_kind",
+        ),
+        CheckConstraint(
+            "state IN ('explicit', 'extracted', 'manual', 'unknown', 'ambiguous')",
+            name="ck_attribute_evidence_state",
+        ),
+        CheckConstraint(
+            "(payload_kind = 'valid' AND canonical_values IS NOT NULL "
+            "AND is_complete IS NOT NULL AND invalid_reason IS NULL) OR "
+            "(payload_kind = 'invalid' AND canonical_values IS NULL "
+            "AND is_complete IS NULL AND invalid_reason IS NOT NULL)",
+            name="ck_attribute_evidence_payload_shape",
+        ),
+        CheckConstraint(
+            "(text_span_start IS NULL AND text_span_end IS NULL) OR "
+            "(text_span_start >= 0 AND text_span_end > text_span_start)",
+            name="ck_attribute_evidence_span",
+        ),
+        CheckConstraint(
+            "state <> 'manual' OR last_generation IS NULL",
+            name="ck_attribute_evidence_manual_generation",
+        ),
+        CheckConstraint(
+            "superseded_at IS NULL OR state = 'manual'",
+            name="ck_attribute_evidence_superseded_manual",
+        ),
+        Index(
+            "ix_attribute_evidence_product_key_generation",
+            "product_id",
+            "attribute_key",
+            "last_generation",
+        ),
+        Index("ix_attribute_evidence_listing_id", "listing_id"),
+    )
+
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    attribute_key: Mapped[str] = mapped_column(String(150), nullable=False)
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL")
+    )
+
+    payload_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_field: Mapped[str] = mapped_column(String(150), nullable=False)
+    text_span_start: Mapped[int | None] = mapped_column(Integer)
+    text_span_end: Mapped[int | None] = mapped_column(Integer)
+
+    raw_text: Mapped[object] = mapped_column(_JSONPayload, nullable=False)
+    canonical_values: Mapped[list | None] = mapped_column(_JSONPayload)
+    is_complete: Mapped[bool | None] = mapped_column(Boolean)
+    invalid_reason: Mapped[str | None] = mapped_column(Text)
+
+    codec_version: Mapped[str] = mapped_column(String(10), nullable=False)
+    normalization_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_generation: Mapped[int | None] = mapped_column(BigInteger)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    product: Mapped["Product"] = relationship(back_populates="attribute_evidence")
+
+
+class ProductIdentifierClaim(UUIDMixin, TimestampMixin, Base):
+    """A GTIN or MPN claim for one product, with no cross-product uniqueness."""
+
+    __tablename__ = "product_identifiers"
+
+    __table_args__ = (
+        CheckConstraint(
+            "scheme IN ('gtin', 'mpn')",
+            name="ck_product_identifier_scheme",
+        ),
+        CheckConstraint(
+            "scheme <> 'gtin' OR (role IS NOT NULL AND manufacturer_scope IS NULL)",
+            name="ck_product_identifier_gtin_shape",
+        ),
+        CheckConstraint(
+            "scheme <> 'mpn' OR role IS NULL",
+            name="ck_product_identifier_mpn_shape",
+        ),
+        CheckConstraint(
+            "role IS NULL OR role IN ('unit', 'multipack', 'case', 'unknown')",
+            name="ck_product_identifier_role",
+        ),
+        Index(
+            "uq_product_identifier_gtin",
+            "product_id",
+            "value",
+            "role",
+            unique=True,
+            postgresql_where=text("scheme = 'gtin'"),
+        ),
+        Index(
+            "uq_product_identifier_mpn_scoped",
+            "product_id",
+            "value",
+            "manufacturer_scope",
+            unique=True,
+            postgresql_where=text("scheme = 'mpn' AND manufacturer_scope IS NOT NULL"),
+        ),
+        Index(
+            "uq_product_identifier_mpn_unscoped",
+            "product_id",
+            "value",
+            unique=True,
+            postgresql_where=text("scheme = 'mpn' AND manufacturer_scope IS NULL"),
+        ),
+        Index("ix_product_identifier_scheme_value", "scheme", "value"),
+    )
+
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    scheme: Mapped[str] = mapped_column(String(20), nullable=False)
+    value: Mapped[str] = mapped_column(String(64), nullable=False)
+    original_value: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str | None] = mapped_column(String(20))
+    manufacturer_scope: Mapped[str | None] = mapped_column(String(150))
+    is_valid: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    normalization_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_generation: Mapped[int | None] = mapped_column(BigInteger)
+
+    product: Mapped["Product"] = relationship(back_populates="identifier_claims")
+    evidence: Mapped[list["ProductIdentifierEvidence"]] = relationship(
+        back_populates="identifier",
+        cascade="all, delete-orphan",
+    )
+
+
+class ProductIdentifierEvidence(UUIDMixin, Base):
+    """Append-only provenance record for one identifier claim."""
+
+    __tablename__ = "product_identifier_evidence"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "identifier_id",
+            "evidence_hash",
+            name="uq_identifier_evidence_identifier_hash",
+        ),
+        CheckConstraint(
+            "state IN ('explicit', 'extracted', 'manual', 'unknown', 'ambiguous')",
+            name="ck_identifier_evidence_state",
+        ),
+        CheckConstraint(
+            "(text_span_start IS NULL AND text_span_end IS NULL) OR "
+            "(text_span_start >= 0 AND text_span_end > text_span_start)",
+            name="ck_identifier_evidence_span",
+        ),
+        CheckConstraint(
+            "state <> 'manual' OR generation IS NULL",
+            name="ck_identifier_evidence_manual_generation",
+        ),
+        CheckConstraint(
+            "superseded_at IS NULL OR state = 'manual'",
+            name="ck_identifier_evidence_superseded_manual",
+        ),
+        Index(
+            "ix_identifier_evidence_identifier_state_superseded",
+            "identifier_id",
+            "state",
+            "superseded_at",
+        ),
+        Index("ix_identifier_evidence_listing_id", "listing_id"),
+    )
+
+    identifier_id: Mapped[UUID] = mapped_column(
+        ForeignKey("product_identifiers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_field: Mapped[str] = mapped_column(String(150), nullable=False)
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL")
+    )
+    text_span_start: Mapped[int | None] = mapped_column(Integer)
+    text_span_end: Mapped[int | None] = mapped_column(Integer)
+    raw_text: Mapped[str | None] = mapped_column(Text)
+    codec_version: Mapped[str] = mapped_column(String(10), nullable=False)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    generation: Mapped[int | None] = mapped_column(BigInteger)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    identifier: Mapped["ProductIdentifierClaim"] = relationship(
+        back_populates="evidence"
+    )
+
+
+class ProductIdentifierObservation(UUIDMixin, Base):
+    """A rejected identifier observation retained for audit and reprocessing.
+
+    These rows are never claims: active reconstruction exposes them only as
+    ``VariantIdentifiers.rejected``.
+    """
+
+    __tablename__ = "product_identifier_observations"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "product_id",
+            "observation_hash",
+            name="uq_identifier_observation_product_hash",
+        ),
+        CheckConstraint(
+            "scheme IN ('gtin', 'mpn', 'asin', 'retailer_sku')",
+            name="ck_identifier_observation_scheme",
+        ),
+        CheckConstraint(
+            "(text_span_start IS NULL AND text_span_end IS NULL) OR "
+            "(text_span_start >= 0 AND text_span_end > text_span_start)",
+            name="ck_identifier_observation_span",
+        ),
+        Index(
+            "ix_identifier_observation_product_generation",
+            "product_id",
+            "generation",
+        ),
+        Index("ix_identifier_observation_listing_id", "listing_id"),
+    )
+
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL")
+    )
+    scheme: Mapped[str] = mapped_column(String(20), nullable=False)
+    original_value: Mapped[str] = mapped_column(String(255), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_field: Mapped[str] = mapped_column(String(150), nullable=False)
+    text_span_start: Mapped[int | None] = mapped_column(Integer)
+    text_span_end: Mapped[int | None] = mapped_column(Integer)
+    normalization_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    observation_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class RetailerObservation(UUIDMixin, Base):
+    """Distinct fetched retailer content, idempotent by content hash."""
+
+    __tablename__ = "retailer_observations"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "retailer_id",
+            "content_hash",
+            name="uq_retailer_observation_retailer_content",
+        ),
+        CheckConstraint(
+            "status IN ('success', 'partial', 'failed', 'oversized')",
+            name="ck_retailer_observation_status",
+        ),
+        CheckConstraint(
+            "length(content_hash) = 64",
+            name="ck_retailer_observation_content_hash",
+        ),
+        CheckConstraint(
+            "length(url_key) = 64",
+            name="ck_retailer_observation_url_key",
+        ),
+        CheckConstraint(
+            "payload_size_bytes >= 0",
+            name="ck_retailer_observation_payload_size",
+        ),
+        CheckConstraint(
+            "status <> 'oversized' OR raw_payload IS NULL",
+            name="ck_retailer_observation_oversized_payload",
+        ),
+        Index(
+            "ix_retailer_observation_retailer_observed",
+            "retailer_id",
+            "observed_at",
+        ),
+    )
+
+    retailer_id: Mapped[UUID] = mapped_column(
+        ForeignKey("retailers.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    url_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    retailer_external_id: Mapped[str | None] = mapped_column(String(255))
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_payload: Mapped[object | None] = mapped_column(_JSONPayload)
+    payload_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    raw_payload_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    extraction_error: Mapped[str | None] = mapped_column(Text)
+
+
+class IngestionAttempt(UUIDMixin, TimestampMixin, Base):
+    """One processing run of an observation for a processor version."""
+
+    __tablename__ = "ingestion_attempts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "observation_id",
+            "processor_version",
+            name="uq_ingestion_attempt_observation_processor",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'processing', 'succeeded', 'failed')",
+            name="ck_ingestion_attempt_status",
+        ),
+        CheckConstraint(
+            "stage IN ('association', 'normalization', 'finalization', 'done')",
+            name="ck_ingestion_attempt_stage",
+        ),
+        CheckConstraint(
+            "content_fingerprint IS NULL OR length(content_fingerprint) = 64",
+            name="ck_ingestion_attempt_fingerprint",
+        ),
+        Index("ix_ingestion_attempt_status", "status"),
+        Index(
+            "ix_ingestion_attempt_claim",
+            "status",
+            "lease_expires_at",
+        ),
+    )
+
+    observation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("retailer_observations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    processor_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending", nullable=False
+    )
+    extracted: Mapped[object | None] = mapped_column(_JSONPayload)
+    field_status: Mapped[object | None] = mapped_column(_JSONPayload)
+    content_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_token: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_generation: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0", nullable=False
+    )
+    stage: Mapped[str] = mapped_column(
+        String(20), default="association", server_default="association", nullable=False
+    )
+    normalization_completed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
+
+class ListingIngestionDecision(UUIDMixin, TimestampMixin, Base):
+    """The single persisted outcome of one ingestion attempt."""
+
+    __tablename__ = "listing_ingestion_decisions"
+
+    __table_args__ = (
+        UniqueConstraint("attempt_id", name="uq_listing_ingestion_decision_attempt"),
+        CheckConstraint(
+            "outcome IN ('attached', 'provisional', 'needs_review', 'skipped', 'failed')",
+            name="ck_listing_ingestion_decision_outcome",
+        ),
+        Index("ix_listing_ingestion_decision_listing", "listing_id"),
+        Index("ix_listing_ingestion_decision_product", "product_id"),
+    )
+
+    attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("ingestion_attempts.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL")
+    )
+    product_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL")
+    )
+    outcome: Mapped[str] = mapped_column(String(30), nullable=False)
+    family_outcome: Mapped[str | None] = mapped_column(String(30))
+    variant_outcome: Mapped[str | None] = mapped_column(String(30))
+    relation: Mapped[str | None] = mapped_column(String(40))
+    explanation: Mapped[str | None] = mapped_column(Text)
+    signals: Mapped[dict] = mapped_column(_JSONPayload, default=dict, nullable=False)
+
+
+class LandedCostEstimate(UUIDMixin, TimestampMixin, Base):
+    """An immutable landed-cost calculation captured at request time.
+
+    Summary columns are convenient for queries; the JSON snapshots are the
+    authoritative exact record, including decimal strings and rule/FX versions.
+    """
+
+    __tablename__ = "landed_cost_estimates"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('complete', 'partial', 'unavailable')",
+            name="ck_landed_cost_estimates_status",
+        ),
+        Index("ix_landed_cost_estimates_user_created", "user_id", "created_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL"),
+        index=True,
+    )
+
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    display_currency: Mapped[str] = mapped_column(
+        String(3), default="MAD", nullable=False
+    )
+
+    item_price_amount: Mapped[Decimal] = mapped_column(Numeric(), nullable=False)
+    item_price_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    known_subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+    estimated_subtotal_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric()
+    )
+    exact_total_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric())
+
+    calculator_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    rounding_scale: Mapped[int] = mapped_column(Integer, nullable=False)
+    rounding_mode: Mapped[str] = mapped_column(String(30), nullable=False)
+
+    input_snapshot: Mapped[dict] = mapped_column(_JSONPayload, nullable=False)
+    calculation_snapshot: Mapped[dict] = mapped_column(_JSONPayload, nullable=False)

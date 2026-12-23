@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 # Force the test process onto an isolated in-memory database and a throwaway
 # signing key before the application imports its settings.
@@ -21,6 +22,7 @@ from app.cache.service import NullCache
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+from app.repositories import UserRepository
 from tests.helpers import (
     TEST_PASSWORD,
     create_product,
@@ -88,16 +90,28 @@ def user_factory(client: AsyncClient):
     async def make(
         email: str,
         password: str = TEST_PASSWORD,
-        role: str = "user",
     ) -> tuple[dict, dict[str, str]]:
-        return await register_and_login(client, email, password, role=role)
+        return await register_and_login(client, email, password)
 
     return make
 
 
 @pytest.fixture
-async def admin_user(user_factory) -> tuple[dict, dict[str, str]]:
-    return await user_factory("admin@example.com", role="admin")
+async def admin_user(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> tuple[dict, dict[str, str]]:
+    email = "admin@example.com"
+    user_payload, _ = await register_and_login(client, email)
+    user = await UserRepository(db_session).get_by_email(email)
+    assert user is not None
+    user.role = "admin"
+    await db_session.commit()
+    user_payload["role"] = "admin"
+    from tests.helpers import login_user
+
+    headers = await login_user(client, email)
+    return user_payload, headers
 
 
 @pytest.fixture
@@ -117,5 +131,15 @@ async def user_b(user_factory) -> tuple[dict, dict[str, str]]:
 
 
 @pytest.fixture
-async def product(client: AsyncClient, admin_headers: dict[str, str]) -> dict:
-    return await create_product(client, headers=admin_headers)
+async def product(client: AsyncClient, curator_headers) -> dict:
+    return await create_product(client, headers=curator_headers)
+
+
+@pytest.fixture
+async def curator_headers(client, db_session) -> dict[str, str]:
+    email = f"curator-{uuid4()}@example.com"
+    _, headers = await register_and_login(client, email)
+    user = await UserRepository(db_session).get_by_email(email)
+    user.role = "curator"
+    await db_session.commit()
+    return headers

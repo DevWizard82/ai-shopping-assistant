@@ -27,8 +27,8 @@ async def test_register_creates_user_without_exposing_password(
         "id",
         "email",
         "full_name",
-        "role",
         "is_active",
+        "role",
         "created_at",
         "updated_at",
     }

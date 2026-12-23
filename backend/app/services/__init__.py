@@ -1,9 +1,14 @@
 from app.services.agent import AgentRunService
 from app.services.auth import AuthService
+from app.services.ingestion import IngestionService
+from app.services.landed_cost import LandedCostService
 from app.services.listing import ListingService
+from app.services.matching import MatchingService
+from app.services.normalization import NormalizationService
 from app.services.price_history import PriceHistoryService
 from app.services.product import ProductService
 from app.services.retailer import RetailerService
+from app.services.retailer_integration import RetailerIntegrationService
 from app.services.search_result import SearchResultService
 from app.services.shipping import ShippingProfileService
 from app.services.shopping import ShoppingSessionService
@@ -13,9 +18,14 @@ from app.services.wishlist import WishlistService
 __all__ = [
     "AgentRunService",
     "AuthService",
+    "IngestionService",
+    "LandedCostService",
     "ListingService",
+    "MatchingService",
+    "NormalizationService",
     "PriceHistoryService",
     "ProductService",
+    "RetailerIntegrationService",
     "RetailerService",
     "SearchResultService",
     "ShippingProfileService",

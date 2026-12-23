@@ -1,16 +1,24 @@
 import jwt
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from tests.helpers import TEST_PASSWORD, login_user, register_user
+from app.repositories import UserRepository
+from tests.helpers import login_user, register_user
 
 
-async def test_roles_in_registration_me_and_jwt(client: AsyncClient):
-    shopper = await register_user(client, "shopper@example.com", role="user")
-    admin = await register_user(client, "boss@example.com", role="admin")
+async def test_roles_in_me_and_jwt(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    shopper = await register_user(client, "shopper@example.com")
+    await register_user(client, "boss@example.com")
+    boss = await UserRepository(db_session).get_by_email("boss@example.com")
+    assert boss is not None
+    boss.role = "admin"
+    await db_session.commit()
 
     assert shopper["role"] == "user"
-    assert admin["role"] == "admin"
 
     shopper_headers = await login_user(client, "shopper@example.com")
     admin_headers = await login_user(client, "boss@example.com")
@@ -43,10 +51,11 @@ async def test_roles_in_registration_me_and_jwt(client: AsyncClient):
     assert me_admin.json()["role"] == "admin"
 
 
-async def test_catalogue_writes_require_admin_role(
+async def test_catalogue_writes_require_curator_or_admin_role(
     client: AsyncClient,
     user_a,
     admin_headers,
+    curator_headers,
     product,
 ):
     _, user_headers = user_a
@@ -85,13 +94,16 @@ async def test_catalogue_writes_require_admin_role(
     assert (
         await client.get("/api/v1/users/", headers=user_headers)
     ).status_code == 403
+    assert (
+        await client.get("/api/v1/users/", headers=curator_headers)
+    ).status_code == 403
 
     # Regular shopper reads still succeed
     assert (await client.get("/api/v1/products/", headers=user_headers)).status_code == 200
     assert (await client.get("/api/v1/retailers/", headers=user_headers)).status_code == 200
     assert (await client.get("/api/v1/listings/", headers=user_headers)).status_code == 200
 
-    # Admin write succeeds across products, retailers, listings, price history, and users list
+    # Curator and Admin writes succeed across products, retailers, listings, price history
     retailer = await client.post(
         "/api/v1/retailers/", json={"name": "Admin Shop"}, headers=admin_headers
     )
@@ -106,7 +118,7 @@ async def test_catalogue_writes_require_admin_role(
             "url": "https://admin.example/offer",
             "price": "199.00",
         },
-        headers=admin_headers,
+        headers=curator_headers,
     )
     assert listing.status_code == 201
     listing_id = listing.json()["id"]
@@ -137,19 +149,3 @@ async def test_catalogue_writes_require_admin_role(
     users_res = await client.get("/api/v1/users/", headers=admin_headers)
     assert users_res.status_code == 200
     assert len(users_res.json()) >= 2
-
-
-async def test_admin_registration_blocked_in_production(
-    client: AsyncClient,
-    monkeypatch,
-):
-    monkeypatch.setattr(settings, "environment", "production")
-    res = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "prod-admin@example.com",
-            "password": TEST_PASSWORD,
-            "role": "admin",
-        },
-    )
-    assert res.status_code == 403

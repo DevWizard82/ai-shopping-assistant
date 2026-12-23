@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.exceptions import UnauthorizedError
 from app.core.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -26,11 +26,6 @@ class AuthService:
         self.email_service = EmailService()
 
     async def register(self, user_data: UserCreate) -> User:
-        if user_data.role == "admin" and settings.environment not in {
-            "development",
-            "test",
-        }:
-            raise ForbiddenError("Admin registration is disabled in this environment")
         return await self.user_service.create_user(
             user_data,
             hash_password(user_data.password),

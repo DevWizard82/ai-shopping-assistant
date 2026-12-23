@@ -23,7 +23,7 @@ export default function SignUpRoute() {
       on={{
         signUp: async ({ name, email, password }) => {
           completeOnboarding();
-          await register(email, password, name, 'user');
+          await register(email, password, name);
         },
         signIn: () => {
           router.push('/sign-in');

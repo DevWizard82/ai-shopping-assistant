@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     smtp_from_email: str = "no-reply@shopai.ma"
     smtp_use_tls: bool = True
 
+    # No universal FX freshness window exists; this is the deployment default.
+    fx_max_age_seconds: int = Field(default=86400, gt=0)
+
     # Redis is an optional cache: leaving REDIS_URL unset keeps caching disabled.
     redis_url: str | None = None
     cache_enabled: bool = True
