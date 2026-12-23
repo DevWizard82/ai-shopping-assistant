@@ -122,7 +122,11 @@ export function LandedCostEstimateView({
         />
       )}
 
-      <View style={[styles.summaryBox, { borderColor: theme.border }]}>
+      <View
+        style={[
+          styles.summaryBox,
+          { borderColor: theme.border, backgroundColor: theme.surface },
+        ]}>
         <View style={styles.summaryRow}>
           <Text style={[styles.label, { color: theme.inkSecondary }]}>
             Item price
@@ -155,18 +159,27 @@ export function LandedCostEstimateView({
             {formatMoneyString(estimate.exact_total)}
           </Text>
         </View>
-        <View style={styles.summaryRow}>
-          <Text style={[styles.label, { color: theme.inkSecondary }]}>
-            Display total
+        <View
+          style={[
+            styles.summaryRow,
+            styles.totalHighlight,
+            { backgroundColor: theme.surfaceSubtle },
+          ]}>
+          <Text style={[styles.totalLabel, { color: theme.ink }]}>
+            Display total ({estimate.display_currency})
           </Text>
-          <Text style={[styles.totalValue, { color: theme.cobaltInk }]}>
+          <Text style={[styles.totalValue, { color: theme.primary }]}>
             {formatMoneyString(estimate.total)}
           </Text>
         </View>
       </View>
 
       <SectionTitle title="Cost breakdown" />
-      <View style={[styles.box, { borderColor: theme.border }]}>
+      <View
+        style={[
+          styles.box,
+          { borderColor: theme.border, backgroundColor: theme.surface },
+        ]}>
         {estimate.lines.map((line, index) => (
           <View
             key={`${index}-${line.component}`}
@@ -284,11 +297,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     fontFamily: Fonts.sans,
+    fontVariant: ['tabular-nums'],
+  },
+  totalHighlight: {
+    marginTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: Radii.sm,
+  },
+  totalLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
   },
   totalValue: {
     fontSize: 18,
     fontWeight: '800',
     fontFamily: Fonts.sans,
+    fontVariant: ['tabular-nums'],
   },
   box: {
     borderWidth: 1,

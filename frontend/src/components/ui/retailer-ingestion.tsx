@@ -267,7 +267,7 @@ export function RetailerIngestionPanel({
                   description="The adapter returned no hits for this query."
                 />
               ) : (
-                <View style={[styles.box, { borderColor: theme.border }]}>
+                <View style={[styles.box, { borderColor: theme.border, backgroundColor: theme.surface }]}>
                   {hits.map((hit, index) => {
                     const selected = selectedUrls.includes(hit.url);
                     return (
@@ -373,7 +373,7 @@ export function RetailerIngestionPanel({
                 subtitle={`Adapter ${ingestResult.adapter_slug}`}
               />
               <IngestionSummary summary={ingestResult.summary} />
-              <View style={[styles.box, { borderColor: theme.border }]}>
+              <View style={[styles.box, { borderColor: theme.border, backgroundColor: theme.surface }]}>
                 {ingestResult.items.map((item) => (
                   <IngestionItem key={item.url} item={item} />
                 ))}

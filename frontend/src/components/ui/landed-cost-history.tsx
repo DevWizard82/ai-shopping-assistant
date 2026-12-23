@@ -15,7 +15,7 @@ import {
   SectionTitle,
 } from '@/components/ui/basic';
 import { LandedCostEstimateView } from '@/components/ui/landed-cost-estimate';
-import { Fonts, Spacing } from '@/constants/theme';
+import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatShortDate } from '@/lib/format';
 import {
@@ -204,8 +204,8 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: Radii.lg,
+    padding: 16,
     gap: 10,
   },
   cardHeader: {

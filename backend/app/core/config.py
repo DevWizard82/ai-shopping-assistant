@@ -23,6 +23,16 @@ class Settings(BaseSettings):
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = Field(default=30, gt=0)
+    password_reset_expire_minutes: int = Field(default=30, gt=0)
+
+    # Frontend base URL & optional SMTP configuration for password reset emails.
+    frontend_url: str = "http://localhost:8081"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, le=65535)
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str = "no-reply@shopai.ma"
+    smtp_use_tls: bool = True
 
     # No universal FX freshness window exists; this is the deployment default.
     fx_max_age_seconds: int = Field(default=86400, gt=0)
@@ -40,9 +50,9 @@ class Settings(BaseSettings):
     cache_socket_timeout_seconds: float = Field(default=1.0, gt=0)
     cache_socket_connect_timeout_seconds: float = Field(default=1.0, gt=0)
 
-    @field_validator("redis_url", mode="before")
+    @field_validator("redis_url", "smtp_host", "smtp_user", "smtp_password", mode="before")
     @classmethod
-    def _blank_redis_url_is_none(cls, value: object) -> object:
+    def _blank_optional_str_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value

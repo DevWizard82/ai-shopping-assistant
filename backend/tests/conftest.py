@@ -97,6 +97,30 @@ def user_factory(client: AsyncClient):
 
 
 @pytest.fixture
+async def admin_user(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> tuple[dict, dict[str, str]]:
+    email = "admin@example.com"
+    user_payload, _ = await register_and_login(client, email)
+    user = await UserRepository(db_session).get_by_email(email)
+    assert user is not None
+    user.role = "admin"
+    await db_session.commit()
+    user_payload["role"] = "admin"
+    from tests.helpers import login_user
+
+    headers = await login_user(client, email)
+    return user_payload, headers
+
+
+@pytest.fixture
+async def admin_headers(admin_user) -> dict[str, str]:
+    _, headers = admin_user
+    return headers
+
+
+@pytest.fixture
 async def user_a(user_factory) -> tuple[dict, dict[str, str]]:
     return await user_factory("user-a@example.com")
 

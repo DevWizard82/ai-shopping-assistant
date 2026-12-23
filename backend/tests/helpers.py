@@ -9,9 +9,14 @@ async def register_user(
     password: str = TEST_PASSWORD,
     full_name: str | None = None,
 ) -> dict:
+    payload: dict[str, object] = {
+        "email": email,
+        "password": password,
+        "full_name": full_name,
+    }
     response = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "full_name": full_name},
+        json=payload,
     )
     assert response.status_code == 201, response.text
     return response.json()

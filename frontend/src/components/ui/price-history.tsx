@@ -52,7 +52,7 @@ export function PriceHistoryPanel({
       <View style={styles.summaryRow}>
         <View style={styles.metricCol}>
           <Text style={[styles.metricLabel, { color: theme.inkTertiary }]}>
-            Lowest recorded
+            LOWEST RECORDED
           </Text>
           <PriceText size="sm" tone="emerald">
             {formatMoney(minVal, currency)}
@@ -60,9 +60,11 @@ export function PriceHistoryPanel({
         </View>
         <View style={styles.metricCol}>
           <Text style={[styles.metricLabel, { color: theme.inkTertiary }]}>
-            Highest recorded
+            HIGHEST RECORDED
           </Text>
-          <PriceText size="sm">{formatMoney(maxVal, currency)}</PriceText>
+          <PriceText size="sm" tone="ink">
+            {formatMoney(maxVal, currency)}
+          </PriceText>
         </View>
         {delta && delta.direction !== 'flat' ? (
           <Badge
@@ -70,9 +72,9 @@ export function PriceHistoryPanel({
             tone={delta.direction === 'down' ? 'success' : 'danger'}
             icon={
               delta.direction === 'down' ? (
-                <TrendingDown size={13} color={theme.emerald} strokeWidth={2.2} />
+                <TrendingDown size={13} color={theme.emerald} strokeWidth={1.8} />
               ) : (
-                <TrendingUp size={13} color={theme.crimson} strokeWidth={2.2} />
+                <TrendingUp size={13} color={theme.crimson} strokeWidth={1.8} />
               )
             }
           />
@@ -82,12 +84,15 @@ export function PriceHistoryPanel({
       <View
         style={[
           styles.chartBox,
-          { backgroundColor: theme.canvas, borderColor: theme.border },
+          { backgroundColor: theme.surfaceWarm, borderColor: theme.border },
         ]}>
         <View style={styles.barsRow}>
           {points.slice(-12).map((pt) => {
             const val = toNumber(pt.price) ?? minVal;
-            const ratio = numericValues.length === 1 ? 0.65 : 0.25 + ((val - minVal) / spread) * 0.75;
+            const ratio =
+              numericValues.length === 1
+                ? 0.65
+                : 0.25 + ((val - minVal) / spread) * 0.75;
             const isLowest = val === minVal;
             return (
               <View key={pt.id} style={styles.barCol}>
@@ -97,7 +102,9 @@ export function PriceHistoryPanel({
                       styles.barFill,
                       {
                         height: `${Math.round(ratio * 100)}%`,
-                        backgroundColor: isLowest ? theme.emerald : theme.cobalt,
+                        backgroundColor: isLowest
+                          ? theme.secondary
+                          : theme.primary,
                       },
                     ]}
                   />
@@ -130,11 +137,11 @@ export function PriceHistoryPanel({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: Spacing.two + 4,
+    gap: Spacing.two + 6,
   },
   emptyCopy: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 20,
     fontFamily: Fonts.sans,
   },
   summaryRow: {
@@ -145,22 +152,22 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   metricCol: {
-    gap: 2,
+    gap: 3,
   },
   metricLabel: {
-    fontSize: 12,
-    fontWeight: '500',
+    fontSize: 10,
+    letterSpacing: 1.6,
     fontFamily: Fonts.sans,
   },
   chartBox: {
     borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: Spacing.two + 4,
+    borderRadius: Radii.none,
+    padding: Spacing.three,
   },
   barsRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    height: 72,
+    height: 76,
     gap: 8,
   },
   barCol: {
@@ -176,8 +183,8 @@ const styles = StyleSheet.create({
   },
   barFill: {
     width: '100%',
-    maxWidth: 28,
-    borderRadius: 6,
+    maxWidth: 24,
+    borderRadius: Radii.none,
     minHeight: 8,
   },
   rowsWrap: {
@@ -187,7 +194,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderBottomWidth: 1,
   },
 });

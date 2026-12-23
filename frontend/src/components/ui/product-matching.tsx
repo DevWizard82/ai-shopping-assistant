@@ -137,7 +137,11 @@ export function ProductMatchingPanel({
       {loading ? <LoadingState label="Evaluating product match..." /> : null}
 
       {!loading && result ? (
-        <View style={[styles.resultBox, { borderColor: theme.border }]}>
+        <View
+          style={[
+            styles.resultBox,
+            { borderColor: theme.border, backgroundColor: theme.surface },
+          ]}>
           <View style={styles.resultHeader}>
             <Badge
               label={relationLabel(result.relation)}
