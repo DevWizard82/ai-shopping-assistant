@@ -7,7 +7,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react-native';
-import React, { useMemo, type CSSProperties, type MouseEvent } from 'react';
+import React, { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react';
 import { StyleSheet } from 'react-native';
 
 import LiquidGlassTabBar, {
@@ -46,6 +46,11 @@ export default function AppTabs() {
 
   const hideBar = HIDDEN_CHROME_ROUTES.has(pathname);
   const activeId = resolveActiveId(pathname);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const items = useMemo<TabBarItem[]>(
     () => [
@@ -128,7 +133,7 @@ export default function AppTabs() {
         <TabTrigger name="reset-password" href="/reset-password" />
         <TabTrigger name="login" href="/login" />
       </TabList>
-      {!hideBar ? (
+      {mounted && !hideBar ? (
         <LiquidGlassTabBar
           items={items}
           activeId={activeId}
