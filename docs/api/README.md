@@ -134,9 +134,11 @@ a list of allowed statuses.
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/price-history/` | Curator/admin | Record a price point | `PriceHistoryCreate` | `201 PriceHistoryRead` | 404 listing, 422 |
-| GET | `/price-history/listing/{listing_id}` | Public | History for a listing | — | `200 list[PriceHistoryRead]` | 404 listing |
+| GET | `/price-history/listing/{listing_id}` | Public | History for a listing | `skip`, `limit` (1–100), optional `from`/`to` timestamps | `200 list[PriceHistoryRead]` | 404 when neither the listing nor retained history exists, 422 invalid pagination/date range |
 | GET | `/price-history/{history_id}` | Public | Get one record | — | `200 PriceHistoryRead` | 404 |
 | DELETE | `/price-history/{history_id}` | Curator/admin | Delete a record | — | `204` | 404 |
+
+Listing history is ordered by `observed_at` descending, then `recorded_at` descending, then `id` descending. `from`/`to` filter on `observed_at` and must be timezone-aware. A deleted listing’s retained history is still returned by its original `listing_id`; `listing_id` is then null while `listing_reference` and snapshot fields remain.
 
 ### Search results
 
@@ -231,7 +233,7 @@ inherit `ORMBaseSchema` (`from_attributes=True`).
 | Schema | Fields |
 | --- | --- |
 | `PriceHistoryCreate` | `listing_id`, `price` (≥ 0, 12,2), `currency` (3) |
-| `PriceHistoryRead` | `id`, `listing_id`, `price`, `currency`, `recorded_at` |
+| `PriceHistoryRead` | `id`, `listing_id` (nullable), `listing_reference`, `price`, `currency`, `observed_at`, `recorded_at`, `source_kind`, `source_reference`, `retailer_observation_id`, `availability`, `condition`, `observation_key`, `product_id`, `retailer_id`, `product_name`, `retailer_name`, `listing_title`, `listing_url` |
 
 ### Shopping sessions
 

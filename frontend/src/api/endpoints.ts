@@ -162,8 +162,10 @@ export const listingsApi = {
 };
 
 export const priceHistoryApi = {
-  byListing: (listingId: string) =>
-    apiRequest<PriceHistoryRead[]>(`/price-history/listing/${listingId}`),
+  byListing: (listingId: string, skip = 0, limit = 50) =>
+    apiRequest<PriceHistoryRead[]>(`/price-history/listing/${listingId}`, {
+      query: { skip, limit },
+    }),
   create: (data: PriceHistoryCreate) =>
     apiRequest<PriceHistoryRead>('/price-history/', {
       method: 'POST',

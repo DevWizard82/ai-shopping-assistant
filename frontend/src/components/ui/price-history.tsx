@@ -6,56 +6,49 @@ import type { PriceHistoryRead } from '@/api';
 import { Badge, MonoText, PriceText } from '@/components/ui/basic';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatShortDate } from '@/lib/format';
+import { formatDecimalString } from '@/lib/landed-cost';
 import {
-  formatMoney,
-  formatRelativePercent,
-  formatShortDate,
-  toNumber,
-} from '@/lib/format';
+  compareDecimals,
+  decimalBarPercent,
+  decimalChangePercent,
+  decimalMinMax,
+  groupByCurrency,
+} from '@/lib/price-history';
 
-export function PriceHistoryPanel({
+function formatPrice(value: string, currency: string): string {
+  return `${formatDecimalString(value)} ${currency}`;
+}
+
+function CurrencyHistory({
+  currency,
   points,
   currentPrice,
-  currency,
 }: {
+  currency: string;
   points: PriceHistoryRead[];
   currentPrice?: string;
-  currency: string;
 }) {
   const theme = useTheme();
+  const values = points.map((point) => point.price);
+  const bounds = decimalMinMax(values);
+  if (!bounds) return null;
 
-  if (points.length === 0) {
-    return (
-      <Text style={[styles.emptyCopy, { color: theme.inkSecondary }]}>
-        No historical price snapshots recorded for this offer yet.
-      </Text>
-    );
-  }
-
-  const numericValues = points
-    .map((pt) => toNumber(pt.price))
-    .filter((n): n is number => n !== null);
-  const minVal = numericValues.length > 0 ? Math.min(...numericValues) : 0;
-  const maxVal = numericValues.length > 0 ? Math.max(...numericValues) : 1;
-  const spread = maxVal - minVal || 1;
-
-  const first = numericValues[0];
-  const latest =
-    toNumber(currentPrice) ?? numericValues[numericValues.length - 1];
-  const delta =
-    first !== undefined && latest !== undefined
-      ? formatRelativePercent(latest, first)
-      : null;
+  // The API returns newest first; compare the oldest observation to the latest.
+  const latest = currentPrice ?? points[0].price;
+  const oldest = points[points.length - 1].price;
+  const delta = decimalChangePercent(oldest, latest);
 
   return (
-    <View style={styles.wrap}>
+    <View style={styles.group}>
       <View style={styles.summaryRow}>
+        <Badge label={currency} tone="accent" />
         <View style={styles.metricCol}>
           <Text style={[styles.metricLabel, { color: theme.inkTertiary }]}>
             LOWEST RECORDED
           </Text>
           <PriceText size="sm" tone="emerald">
-            {formatMoney(minVal, currency)}
+            {formatPrice(bounds.min, currency)}
           </PriceText>
         </View>
         <View style={styles.metricCol}>
@@ -63,7 +56,7 @@ export function PriceHistoryPanel({
             HIGHEST RECORDED
           </Text>
           <PriceText size="sm" tone="ink">
-            {formatMoney(maxVal, currency)}
+            {formatPrice(bounds.max, currency)}
           </PriceText>
         </View>
         {delta && delta.direction !== 'flat' ? (
@@ -87,21 +80,23 @@ export function PriceHistoryPanel({
           { backgroundColor: theme.surfaceWarm, borderColor: theme.border },
         ]}>
         <View style={styles.barsRow}>
-          {points.slice(-12).map((pt) => {
-            const val = toNumber(pt.price) ?? minVal;
-            const ratio =
-              numericValues.length === 1
-                ? 0.65
-                : 0.25 + ((val - minVal) / spread) * 0.75;
-            const isLowest = val === minVal;
+          {points
+            .slice(0, 12)
+            .reverse()
+            .map((point) => {
+              const isLowest = compareDecimals(point.price, bounds.min) === 0;
             return (
-              <View key={pt.id} style={styles.barCol}>
+              <View key={point.id} style={styles.barCol}>
                 <View style={styles.barTrack}>
                   <View
                     style={[
                       styles.barFill,
                       {
-                        height: `${Math.round(ratio * 100)}%`,
+                        height: decimalBarPercent(
+                          point.price,
+                          bounds.min,
+                          bounds.max,
+                        ),
                         backgroundColor: isLowest
                           ? theme.secondary
                           : theme.primary,
@@ -119,15 +114,17 @@ export function PriceHistoryPanel({
         {points
           .slice()
           .reverse()
-          .map((pt) => (
+          .map((point) => (
             <View
-              key={pt.id}
+              key={point.id}
               style={[
                 styles.pointRow,
                 { borderBottomColor: theme.border },
               ]}>
-              <PriceText size="sm">{formatMoney(pt.price, pt.currency)}</PriceText>
-              <MonoText>{formatShortDate(pt.recorded_at)}</MonoText>
+              <PriceText size="sm">
+                {formatPrice(point.price, point.currency)}
+              </PriceText>
+              <MonoText>{formatShortDate(point.observed_at)}</MonoText>
             </View>
           ))}
       </View>
@@ -135,9 +132,60 @@ export function PriceHistoryPanel({
   );
 }
 
+export function PriceHistoryPanel({
+  points,
+  currentPrice,
+  currency,
+}: {
+  points: PriceHistoryRead[];
+  currentPrice?: string;
+  currency: string;
+}) {
+  const theme = useTheme();
+
+  if (points.length === 0) {
+    return (
+      <Text style={[styles.emptyCopy, { color: theme.inkSecondary }]}>
+        No historical price snapshots recorded for this offer yet.
+      </Text>
+    );
+  }
+
+  const groups = groupByCurrency(points);
+
+  return (
+    <View style={styles.wrap}>
+      {groups.length > 1 ? (
+        <Text style={[styles.warning, { color: theme.amber }]}>
+          This history contains multiple currencies. Each currency is shown
+          separately; amounts cannot be compared without an explicit conversion.
+        </Text>
+      ) : null}
+      {groups.map((group) => (
+        <CurrencyHistory
+          key={group.currency}
+          currency={group.currency}
+          points={group.points}
+          currentPrice={
+            group.currency === currency ? currentPrice : undefined
+          }
+        />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   wrap: {
     gap: Spacing.two + 6,
+  },
+  group: {
+    gap: Spacing.two + 4,
+  },
+  warning: {
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: Fonts.sans,
   },
   emptyCopy: {
     fontSize: 13,

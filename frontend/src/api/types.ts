@@ -158,10 +158,24 @@ export interface PriceHistoryCreate {
 
 export interface PriceHistoryRead {
   id: string;
-  listing_id: string;
+  listing_id: string | null;
+  listing_reference: string;
   price: string;
   currency: string;
+  observed_at: string;
   recorded_at: string;
+  source_kind: string;
+  source_reference: string | null;
+  retailer_observation_id: string | null;
+  availability: string | null;
+  condition: string | null;
+  observation_key: string;
+  product_id: string | null;
+  retailer_id: string | null;
+  product_name: string | null;
+  retailer_name: string | null;
+  listing_title: string | null;
+  listing_url: string | null;
 }
 
 export interface ShoppingSessionCreate {

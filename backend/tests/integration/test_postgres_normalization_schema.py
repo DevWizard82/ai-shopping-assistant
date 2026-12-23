@@ -200,8 +200,12 @@ async def test_existing_catalogue_models_still_persist(db_session):
     db_session.add(
         PriceHistory(
             listing_id=listing.id,
+            listing_reference=listing.id,
             price=Decimal("9.99"),
             currency="MAD",
+            observed_at=datetime.now(UTC),
+            source_kind="manual",
+            observation_key=str(uuid4()),
         )
     )
     await db_session.commit()
