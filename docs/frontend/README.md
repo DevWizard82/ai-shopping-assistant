@@ -125,6 +125,10 @@ which is a known weakness.
   active user. Ingestion (`POST /retailers/{id}/ingest`) is rendered only for
   curators/admins, matching the backend `CuratorUser` dependency. The frontend
   never scrapes retailer sites or bypasses the ingestion service.
+- Price history stays currency-isolated: each observation keeps its own currency,
+  the UI groups by currency, and amounts are compared with exact integer decimal
+  arithmetic rather than JavaScript floats. The listing history endpoint supports
+  bounded pagination and `from`/`to` observation-time filters.
 - The retailer read API does not expose `adapter_slug`, so adapter availability
   is only known from the search/ingestion response. The UI shows the backend's
   422 unavailable-adapter error rather than guessing a retailer's status.
@@ -144,6 +148,7 @@ which is a known weakness.
 
 - Real retailer search results until a production adapter is registered in the backend registry.
 - A dedicated review screen for ingestion outcomes; results are shown inline in the Catalogue retailer card.
+- Price statistics, trend classification and deal evaluation (A4.3+); the current panel shows history only.
 - A complete Moroccan landed-cost total until verified customs rules and FX rates exist; the UI reports the backend's partial/unavailable result instead of inventing one.
 - Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting and landed-cost formatting only.
 - A web token strategy that resists XSS (for example HttpOnly cookies/BFF).

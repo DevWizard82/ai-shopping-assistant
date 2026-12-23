@@ -86,10 +86,24 @@ erDiagram
 
     PRICE_HISTORY {
         uuid id PK
-        uuid listing_id FK "not null, index"
+        uuid listing_id FK "nullable, SET NULL, index"
+        uuid listing_reference "not null, immutable original listing id"
         numeric price "12,2, not null"
         varchar currency "3, not null"
+        timestamptz observed_at "not null, index"
         timestamptz recorded_at "not null, server default now(), index"
+        varchar source_kind "30, not null"
+        varchar source_reference "255, nullable"
+        uuid retailer_observation_id FK "nullable, SET NULL"
+        varchar availability "50, nullable"
+        varchar condition "50, nullable"
+        varchar observation_key UK "200, not null"
+        uuid product_id "snapshot, no FK"
+        uuid retailer_id "snapshot, no FK"
+        varchar product_name "300, nullable"
+        varchar retailer_name "150, nullable"
+        varchar listing_title "500, nullable"
+        varchar listing_url "1000, nullable"
     }
 
     SHOPPING_SESSIONS {
@@ -303,7 +317,8 @@ erDiagram
     RETAILERS ||--o{ PRODUCT_LISTINGS : "retailer_id ON DELETE RESTRICT"
     PRODUCTS ||--o{ PRODUCT_LISTINGS : "product_id ON DELETE RESTRICT"
     PRODUCTS ||--o{ WISHLIST_ITEMS : "product_id ON DELETE CASCADE"
-    PRODUCT_LISTINGS ||--o{ PRICE_HISTORY : "listing_id ON DELETE CASCADE"
+    PRODUCT_LISTINGS |o--o{ PRICE_HISTORY : "listing_id ON DELETE SET NULL"
+    RETAILER_OBSERVATIONS |o--o{ PRICE_HISTORY : "retailer_observation_id ON DELETE SET NULL"
     PRODUCT_LISTINGS |o--o{ SEARCH_RESULTS : "listing_id ON DELETE SET NULL"
     SHOPPING_SESSIONS ||--o{ SEARCH_RESULTS : "session_id ON DELETE CASCADE"
     SHOPPING_SESSIONS ||--o{ AGENT_RUNS : "session_id ON DELETE CASCADE"
@@ -341,7 +356,8 @@ timestamps. `search_results` joins sessions and listings with ranking payload.
 | `retailers` | `product_listings` | `retailer_id` | no | `RESTRICT` | none | one retailer → many listings |
 | `products` | `product_listings` | `product_id` | no | `RESTRICT` | none | one product → many listings |
 | `products` | `wishlist_items` | `product_id` | no | `CASCADE` | none | one product → many wishlist items |
-| `product_listings` | `price_history` | `listing_id` | no | `CASCADE` | delete-orphan | one listing → many price points |
+| `product_listings` | `price_history` | `listing_id` | yes | `SET NULL` | passive | one listing → many price points; history survives listing deletion |
+| `retailer_observations` | `price_history` | `retailer_observation_id` | yes | `SET NULL` | none | optional provenance link; history survives observation cleanup |
 | `product_listings` | `search_results` | `listing_id` | yes | `SET NULL` | none | one listing → many results; a result may have no listing |
 | `shopping_sessions` | `search_results` | `session_id` | no | `CASCADE` | delete-orphan | one session → many results |
 | `shopping_sessions` | `agent_runs` | `session_id` | yes | `CASCADE` | delete-orphan | one session → many runs; a run may have no session |
@@ -461,19 +477,31 @@ search results. Indexes: PK, `product_id`, `retailer_id`, the unique pair.
 
 ### `price_history`
 
-Purpose: append-only observed price points per listing.
+Purpose: attributable, deduplicated price observations with immutable identity
+snapshots. Rows survive listing deletion.
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `id` | uuid | no | ORM `uuid4` | PK |
-| `listing_id` | uuid | no | — | FK → `product_listings.id`, `CASCADE`, indexed |
-| `price` | numeric(12,2) | no | — | |
-| `currency` | varchar(3) | no | — | No FK or check |
-| `recorded_at` | timestamptz | no | `now()` | Indexed for range queries |
+| `listing_id` | uuid | yes | — | Live FK → `product_listings.id`, `SET NULL`, indexed |
+| `listing_reference` | uuid | no | — | Immutable original listing id; not a FK |
+| `price` | numeric(12,2) | no | — | Exact stored price |
+| `currency` | varchar(3) | no | — | Original currency |
+| `observed_at` | timestamptz | no | — | Retailer observation time, indexed |
+| `recorded_at` | timestamptz | no | `now()` | Persistence time, indexed |
+| `source_kind` | varchar(30) | no | — | `legacy`, `retailer_ingestion`, `listing_update`, `manual` |
+| `source_reference` | varchar(255) | yes | — | Observation id or other bounded source |
+| `retailer_observation_id` | uuid | yes | — | FK → `retailer_observations.id`, `SET NULL` |
+| `availability` / `condition` | varchar(50) | yes | — | Values at observation time |
+| `observation_key` | varchar(200) | no | — | Unique stable dedupe key |
+| `product_id` / `retailer_id` | uuid | yes | — | Snapshot values, deliberately no FK |
+| `product_name` / `retailer_name` | varchar | yes | — | Snapshot labels |
+| `listing_title` / `listing_url` | varchar | yes | — | Snapshot listing identity |
 
-No timestamps beyond `recorded_at`. Relationships: belongs to a listing. Indexes:
-PK, `listing_id`, `recorded_at`. Recording a price does not update
-`product_listings.price` or `last_checked_at`.
+Indexes: PK, `listing_id`, `observed_at`, `recorded_at`, unique
+`observation_key`, and composite `(listing_reference, observed_at)` for history
+queries. Legacy rows were backfilled with `observed_at = recorded_at` and
+`source_kind = legacy`; duplicate legacy rows were preserved with distinct keys.
 
 ### `shopping_sessions`
 

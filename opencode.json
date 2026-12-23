@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "servers": {
+      "graphify": {
+        "type": "local",
+        "command": [
+          "graphify-mcp",
+          "/home/anasb/Projects/ai-shopping-assistant/graphify-out/graph.json"
+        ]
+      }
+    }
+  }
+}

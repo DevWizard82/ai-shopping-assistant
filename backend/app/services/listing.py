@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -19,8 +20,14 @@ from app.cache.keys import (
 )
 from app.cache.service import CacheService, NullCache
 from app.core.exceptions import ConflictError, NotFoundError
+from app.domain.pricing import PriceSource
 from app.models import ProductListing
-from app.repositories import ListingRepository, ProductRepository, RetailerRepository
+from app.repositories import (
+    ListingRepository,
+    PriceHistoryRepository,
+    ProductRepository,
+    RetailerRepository,
+)
 from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
 
 
@@ -30,6 +37,7 @@ class ListingService:
         self.repository = ListingRepository(session)
         self.products = ProductRepository(session)
         self.retailers = RetailerRepository(session)
+        self.price_history = PriceHistoryRepository(session)
         self.cache = cache or NullCache()
 
     async def _get_listing_model(self, listing_id: UUID) -> ProductListing:
@@ -179,9 +187,24 @@ class ListingService:
     ) -> ProductListing:
         listing = await self._get_listing_model(listing_id)
         previous_product_id = listing.product_id
+        previous_price = listing.price
+        previous_currency = listing.currency
 
         try:
             updated = await self.repository.update(listing, data)
+            if (
+                updated.price != previous_price
+                or updated.currency != previous_currency
+            ):
+                await self.price_history.create_observation(
+                    updated,
+                    price=updated.price,
+                    currency=updated.currency,
+                    observed_at=datetime.now(UTC),
+                    source_kind=PriceSource.LISTING_UPDATE,
+                    availability=updated.availability,
+                    condition=updated.condition,
+                )
             await self.session.commit()
 
         except Exception:

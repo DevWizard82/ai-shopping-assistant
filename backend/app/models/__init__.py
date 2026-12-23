@@ -203,22 +203,50 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
     retailer: Mapped["Retailer"] = relationship(back_populates="listings")
     price_history: Mapped[list["PriceHistory"]] = relationship(
         back_populates="listing",
-        cascade="all, delete-orphan",
         order_by="PriceHistory.recorded_at",
+        passive_deletes=True,
     )
 
 
 class PriceHistory(UUIDMixin, Base):
+    """One observed listing price with immutable identity snapshots.
+
+    The listing reference is nullable so history survives listing deletion.
+    The snapshot columns are plain values, not live foreign keys.
+    """
+
     __tablename__ = "price_history"
 
-    listing_id: Mapped[UUID] = mapped_column(
-        ForeignKey("product_listings.id", ondelete="CASCADE"),
-        nullable=False,
+    __table_args__ = (
+        UniqueConstraint(
+            "observation_key",
+            name="uq_price_history_observation_key",
+        ),
+        Index(
+            "ix_price_history_listing_observed",
+            "listing_reference",
+            "observed_at",
+        ),
+    )
+
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "product_listings.id",
+            ondelete="SET NULL",
+            name="fk_price_history_listing_id",
+        ),
+        nullable=True,
         index=True,
     )
+    listing_reference: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
 
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -226,7 +254,29 @@ class PriceHistory(UUIDMixin, Base):
         index=True,
     )
 
-    listing: Mapped["ProductListing"] = relationship(back_populates="price_history")
+    source_kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_reference: Mapped[str | None] = mapped_column(String(255))
+    retailer_observation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "retailer_observations.id",
+            ondelete="SET NULL",
+            name="fk_price_history_retailer_observation",
+        )
+    )
+    availability: Mapped[str | None] = mapped_column(String(50))
+    condition: Mapped[str | None] = mapped_column(String(50))
+    observation_key: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    product_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    retailer_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    product_name: Mapped[str | None] = mapped_column(String(300))
+    retailer_name: Mapped[str | None] = mapped_column(String(150))
+    listing_title: Mapped[str | None] = mapped_column(String(500))
+    listing_url: Mapped[str | None] = mapped_column(String(1000))
+
+    listing: Mapped["ProductListing | None"] = relationship(
+        back_populates="price_history"
+    )
 
 
 class ShoppingSession(UUIDMixin, TimestampMixin, Base):
