@@ -24,6 +24,7 @@ import React, {
 } from 'react';
 import {
   Platform,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -1320,7 +1321,13 @@ function FilterSheet({
 
   if (!mounted) return null;
   return (
-    <View style={[StyleSheet.absoluteFill, styles.sheetLayer]}>
+    <Modal
+      transparent
+      visible={mounted}
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={onClose}>
+      <View style={[StyleSheet.absoluteFill, styles.sheetLayer]}>
       <Animated.View
         style={[
           StyleSheet.absoluteFill,
@@ -1501,6 +1508,7 @@ function FilterSheet({
         </View>
       </Animated.View>
     </View>
+    </Modal>
   );
 }
 

@@ -18,6 +18,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useThemePreference } from '@/lib/theme-preference';
 
 const HIDDEN_CHROME_ROUTES = new Set([
+  '/search',
   '/welcome-carousel',
   '/sign-in',
   '/sign-up',
