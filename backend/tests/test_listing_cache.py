@@ -392,12 +392,12 @@ async def test_redis_invalidation_failure_does_not_fail_write():
     session.commit.assert_awaited_once()
 
 
-async def test_listing_api_uses_cache_dependency(client, product, admin_headers):
+async def test_listing_api_uses_cache_dependency(client, product, curator_headers):
     fake = FakeCache()
     app.dependency_overrides[get_cache] = lambda: fake
 
     retailer = await client.post(
-        "/api/v1/retailers/", json={"name": "Shop"}, headers=admin_headers
+        "/api/v1/retailers/", json={"name": "Shop"}, headers=curator_headers
     )
     assert retailer.status_code == 201
 
@@ -410,7 +410,7 @@ async def test_listing_api_uses_cache_dependency(client, product, admin_headers)
             "url": "https://shop.example/kettle",
             "price": "99.90",
         },
-        headers=admin_headers,
+        headers=curator_headers,
     )
     assert created.status_code == 201
     listing_id = uuid.UUID(created.json()["id"])
@@ -437,9 +437,9 @@ async def test_listing_api_uses_cache_dependency(client, product, admin_headers)
     assert listing_item(listing_id) in fake.values
 
 
-async def test_listing_api_works_with_null_cache(client, product, admin_headers):
+async def test_listing_api_works_with_null_cache(client, product, curator_headers):
     retailer = await client.post(
-        "/api/v1/retailers/", json={"name": "Shop"}, headers=admin_headers
+        "/api/v1/retailers/", json={"name": "Shop"}, headers=curator_headers
     )
     assert retailer.status_code == 201
 
@@ -452,7 +452,7 @@ async def test_listing_api_works_with_null_cache(client, product, admin_headers)
             "url": "https://shop.example/kettle",
             "price": "99.90",
         },
-        headers=admin_headers,
+        headers=curator_headers,
     )
     assert created.status_code == 201
     listing = created.json()
@@ -472,12 +472,12 @@ async def test_listing_api_works_with_null_cache(client, product, admin_headers)
     updated = await client.patch(
         f"/api/v1/listings/{listing['id']}",
         json={"price": "80.00"},
-        headers=admin_headers,
+        headers=curator_headers,
     )
     assert updated.status_code == 200
 
     deleted = await client.delete(
-        f"/api/v1/listings/{listing['id']}", headers=admin_headers
+        f"/api/v1/listings/{listing['id']}", headers=curator_headers
     )
     assert deleted.status_code == 204
 

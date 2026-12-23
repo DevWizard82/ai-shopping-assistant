@@ -1,7 +1,7 @@
 # Security
 
-Status: **Implemented** for authentication and per-user ownership;
-**Planned** for roles, refresh tokens and revocation.
+Status: **Implemented** for authentication, per-user ownership and role-based
+catalogue authorization; **Planned** for refresh tokens and revocation.
 
 - [Authentication](#authentication)
 - [Authorization](#authorization)
@@ -54,7 +54,11 @@ The resulting `User` is exposed to routes as `CurrentUser`.
 
 ## Authorization
 
-- There is **no role or admin model**. Every account has the same permissions.
+- Users have a `role` of `user`, `curator` or `admin`. `CuratorUser` returns
+  **403** for ordinary users on protected operations.
+- Catalogue mutations (products, retailers, listings, price history),
+  normalization and retailer ingestion require curator/admin. Product matching
+  and retailer search require only an active authenticated user.
 - Ownership is enforced in the service layer by comparing `resource.user_id`
   with the authenticated user's id. On mismatch the service raises
   `NotFoundError`, so the API returns **404** instead of **403** and does not
@@ -62,25 +66,29 @@ The resulting `User` is exposed to routes as `CurrentUser`.
 - Implemented for: users (self only), shopping sessions, wishlist items,
   shipping profiles, search results (through their session) and agent runs
   (through their session).
-- `ForbiddenError` → 403 exists in the error mapping but no route raises it yet.
 
 ---
 
 ## Protected vs public endpoints
 
-| Protected (Bearer token) | Public |
-| --- | --- |
-| `/users/*` | `/health` |
-| `/shopping-sessions/*` | `/auth/register`, `/auth/login` |
-| `/wishlist/*` | `/products/*` |
-| `/shipping-profiles/*` | `/retailers/*` |
-| `/search-results/*` | `/listings/*` |
-| `/agent-runs/*` | `/price-history/*` |
+| Area | Read | Write |
+| --- | --- | --- |
+| Health, auth | `/health` is public | `/auth/register`, `/auth/login` are public |
+| Products, retailers, listings, price history | Public | **Curator/admin** Bearer token |
+| Users | Self only (Bearer) | Self only (Bearer) |
+| Shopping sessions, wishlist, shipping profiles, search results, agent runs | Owner only (Bearer) | Owner only (Bearer) |
+| Normalization | - | Curator/admin |
+| Matching | Any active authenticated user | - |
+| Retailer search | Any active authenticated user | - |
+| Retailer ingestion | - | Curator/admin |
 
-The catalogue and price-history endpoints are public, including their **write**
-operations. This is a deliberate current-stage choice, not a safe production
-configuration. Do not expose the API publicly until roles and write protection
-exist.
+Catalogue and price-history **reads** are public; their **mutations** require a
+curator or admin. User-owned resources require a Bearer token and enforce
+ownership (foreign ids return 404). The retailer search/ingest endpoints also
+require the retailer to have a registered adapter.
+
+This was corrected by P0.1; earlier documentation that described catalogue
+writes as public is obsolete.
 
 ---
 
@@ -101,11 +109,14 @@ No secret is documented or committed in this repository.
 
 ## Known limitations
 
-- No roles, admin accounts or fine-grained permissions.
+- Roles are coarse (`user`, `curator`, `admin`); there is no per-resource
+  permission model or audit trail for privileged actions.
 - No refresh tokens, logout, revocation or token rotation.
 - No rate limiting, account lockout or brute-force protection on login.
-- Catalogue write endpoints are unauthenticated.
-- No CORS middleware is configured; a browser frontend would be blocked until it
-  is added.
+- CORS is configured only for the development environment and an explicit
+  origin allowlist.
 - Compose serves plain HTTP on the host; TLS termination is not part of the repo.
-- The frontend has no authentication flow or token storage yet.
+- Web tokens are memory-only, which limits persistence but does not remove XSS
+  exposure.
+- No production retailer adapter is registered, so retailer search/ingestion is
+  unavailable in the current deployment.

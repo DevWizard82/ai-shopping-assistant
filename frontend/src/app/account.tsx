@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/basic';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
 import { useTheme } from '@/hooks/use-theme';
 import {
   getResolvedColorScheme,
@@ -115,10 +116,12 @@ export default function AccountScreen() {
     apiBaseUrl,
     setApiBaseUrl,
     resetApiBaseUrl,
+    trustedOrigin,
     health,
     checkHealth,
     isAuthenticated,
     isAdmin,
+    role,
     user,
     userId,
     login,
@@ -157,6 +160,8 @@ export default function AccountScreen() {
 
   // API settings
   const [urlInput, setUrlInput] = useState(apiBaseUrl);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'danger';
@@ -247,7 +252,7 @@ export default function AccountScreen() {
         await login(email, password);
         setFeedback({ tone: 'success', message: 'Signed in.' });
       } else {
-        await register(email, password, fullName, 'user');
+        await register(email, password, fullName);
         setFeedback({
           tone: 'success',
           message: 'Shopper account created and signed in.',
@@ -359,11 +364,30 @@ export default function AccountScreen() {
   };
 
   const handleSaveApiUrl = async () => {
-    setApiBaseUrl(urlInput);
-    await checkHealth(urlInput);
+    setUrlError(null);
+
+    let normalized: string;
+    try {
+      normalized = normalizeApiBaseUrl(urlInput);
+    } catch (err) {
+      setPendingUrl(null);
+      setUrlError(err instanceof Error ? err.message : 'Invalid API URL.');
+      return;
+    }
+
+    const originChanging = apiOrigin(normalized) !== apiOrigin(apiBaseUrl);
+    if (originChanging && pendingUrl !== normalized) {
+      setPendingUrl(normalized);
+      return;
+    }
+
+    await setApiBaseUrl(normalized);
+    setPendingUrl(null);
+    setUrlInput(normalized);
+    await checkHealth(normalized);
   };
 
-  const handleSwitchRoleView = async (targetRole: UserRole) => {
+  const handleSwitchRoleView = async (targetRole: 'user' | 'admin') => {
     setSwitchingRole(true);
     setFeedback(null);
     try {
@@ -387,8 +411,9 @@ export default function AccountScreen() {
   };
 
   const handleSignOut = () => {
-    logout();
-    router.replace('/sign-in');
+    void logout().then(() => {
+      router.replace('/sign-in');
+    });
   };
 
   return (
@@ -473,10 +498,16 @@ export default function AccountScreen() {
                   right={
                     <View style={styles.actionRow}>
                       <Badge
-                        label={isAdmin ? 'Admin · Full CRUD' : 'Shopper'}
-                        tone={isAdmin ? 'accent' : 'success'}
+                        label={
+                          isAdmin
+                            ? 'Admin · Full CRUD'
+                            : role === 'curator'
+                              ? 'Curator · Catalogue'
+                              : 'Shopper'
+                        }
+                        tone={isAdmin || role === 'curator' ? 'accent' : 'success'}
                         icon={
-                          isAdmin ? (
+                          isAdmin || role === 'curator' ? (
                             <Shield
                               size={11}
                               color={theme.primary}
@@ -828,8 +859,18 @@ export default function AccountScreen() {
                         </Text>
                       </View>
                       <Badge
-                        label={acct.role === 'admin' ? 'Admin' : 'Shopper'}
-                        tone={acct.role === 'admin' ? 'accent' : 'neutral'}
+                        label={
+                          acct.role === 'admin'
+                            ? 'Admin'
+                            : acct.role === 'curator'
+                              ? 'Curator'
+                              : 'Shopper'
+                        }
+                        tone={
+                          acct.role === 'admin' || acct.role === 'curator'
+                            ? 'accent'
+                            : 'neutral'
+                        }
                       />
                     </View>
                   </View>
@@ -873,6 +914,23 @@ export default function AccountScreen() {
               }
               helper="When testing on a phone via Expo Go, replace localhost with your computer's local IP."
             />
+            {urlError ? (
+              <Text style={[styles.healthCopy, { color: theme.crimson }]}>
+                {urlError}
+              </Text>
+            ) : null}
+            {trustedOrigin === null ? (
+              <Banner
+                tone="warning"
+                message={`This API origin is not trusted yet: ${apiOrigin(apiBaseUrl)}. Press Save & ping to review and trust it.`}
+              />
+            ) : null}
+            {pendingUrl ? (
+              <Banner
+                tone="warning"
+                message={`Switch from ${apiOrigin(apiBaseUrl)} to ${apiOrigin(pendingUrl)}? You will be signed out and must sign in again. Press Trust & switch to continue, or Cancel.`}
+              />
+            ) : null}
             {health.data ? (
               <Text style={[styles.healthCopy, { color: theme.emerald }]}>
                 {health.data.service}
@@ -884,17 +942,26 @@ export default function AccountScreen() {
             ) : null}
             <View style={styles.actionRow}>
               <Button
-                label="Save & Ping"
+                label={pendingUrl ? 'Trust & switch' : 'Save & Ping'}
                 size="sm"
                 onPress={() => void handleSaveApiUrl()}
               />
+              {pendingUrl ? (
+                <Button
+                  label="Cancel"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setPendingUrl(null)}
+                />
+              ) : null}
               <Button
                 label="Reset Default"
                 variant="ghost"
                 size="sm"
                 onPress={() => {
-                  resetApiBaseUrl();
-                  void checkHealth('http://localhost:8000/api/v1');
+                  void resetApiBaseUrl().then(() =>
+                    checkHealth('http://localhost:8000/api/v1'),
+                  );
                 }}
               />
             </View>

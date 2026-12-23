@@ -1,8 +1,9 @@
 # Normalization domain
 
 Status: **Implemented** in `backend/app/domain/normalization/` (A2.2 text and
-provenance, A2.3 identifiers and units). It is **not wired** into any service,
-route or database column yet.
+provenance, A2.3 identifiers and units, A2.4 attributes, completeness,
+interpretation and variant view). It is **not wired** into any service, route or
+database column yet.
 
 This package is pure: standard library only, no database, cache, HTTP or LLM
 imports. Every public object is a frozen slotted dataclass.
@@ -12,6 +13,7 @@ imports. Every public object is a frozen slotted dataclass.
 - [Identifiers](#identifiers)
 - [GTIN claims and conflicts](#gtin-claims-and-conflicts)
 - [Units and conversion](#units-and-conversion)
+- [Attributes](#attributes)
 - [Limitations](#limitations)
 
 ---
@@ -137,14 +139,115 @@ deferred to A2.5.
   cannot be constructed.
 - Conversion never reads or modifies the ambient decimal context.
 
+## Attributes
+
+The A2.4 attribute layer builds on the provenance and unit primitives. It remains
+pure domain code.
+
+### Values and definitions
+
+| Object | Meaning |
+| --- | --- |
+| `AttributeKey` | Dotted lowercase key such as `storage` or `display.refresh_rate` |
+| `AttributeValue` | One key, a non-empty tuple of canonical scalars, plus `raw_text` and `is_complete` metadata |
+| `InvalidAttributeValue` | A rejected observation: key, raw text and reason. It is never a canonical value |
+| `AttributeObservation` | `AttributeValue \| InvalidAttributeValue` |
+| `AttributeMeasure` | Exact measurement for `MASS`, `FREQUENCY`, `ELECTRIC_CHARGE` or `POWER` |
+| `AttributeUnit` | Units for `AttributeMeasure` only; disjoint from A2.3 `Unit` |
+| `CategoricalValue` | Controlled-vocabulary term plus the original spelling |
+| `Version`, `OperatingSystem`, `DisplayResolution` | Structured immutable values |
+| `AttributeDefinition` | Kind, role, allowed scalar types and units, canonical unit, vocabulary, cardinality, completeness flag and numeric bounds |
+| `AttributeRegistry` | Immutable category-scoped collection of definitions |
+| `Vocabulary` | Immutable term set with explicit aliases; it may be open |
+| `validate_attribute(value, definition)` | Returns `AttributeValidation`; it validates but never canonicalizes |
+
+- Evidence state and payload type are independent. A concrete `AttributeValue` must
+  validate; uncertain `AttributeValue` evidence is retained but never selected.
+  `AttributeSet` limits `InvalidAttributeValue` evidence to `UNKNOWN` or
+  `AMBIGUOUS`.
+- `AttributeMeasure` uses exact rational factors (`g`/`kg`, `Hz`/`kHz`/`MHz`/`GHz`,
+  `mAh`/`Ah`, `W`/`kW`) and never parses DATA or LENGTH tokens. Those remain A2.3
+  `Quantity`.
+- Definitions are category data. The generic engine names no category; the
+  smartphone registry is one initial registry.
+
+### AttributeSet
+
+- `AttributeSet` is constructed with an `AttributeRegistry` (which participates in
+  equality and hashing) and a tuple of entries.
+- `from_observations()` groups evidence by payload key and resolves each group with
+  the existing `Provenanced` implementation.
+- Entries are unique, sorted by key and registry-validated. Evidence is sorted
+  deterministically with explicit typed keys.
+- It retains invalid, unknown, ambiguous and conflicting observations. It does not
+  canonicalize, convert units or rewrite stored text.
+- Access: `get`, `require`, `keys`, `valid_values`, `invalid_observations`.
+
+### Completeness
+
+- `build_completeness_report(attribute_set, policy=None)` returns an immutable
+  `CompletenessReport`.
+- `CompletenessPolicy` extends the registry-required keys, or replaces them with
+  `ignore_registry_required=True`.
+- `AttributeDiagnostics` keeps independent flags: selected value, resolution
+  state, invalid payloads, `UNKNOWN` evidence, `AMBIGUOUS` evidence and
+  `CONFLICTING` state.
+- A required key is complete only with a selected `AttributeValue`, a concrete
+  state and none of those flags. Optional keys never affect `is_complete`.
+- An incomplete product is a report, not a construction failure.
+
+### Multi-value interpretation
+
+- `interpret_multi_value(left, right, key)` compares the selected values of two
+  `AttributeSet`s as sets, using the definition from their registry.
+- `SetRelation` is the structural fact (equal, subset, superset, overlap,
+  disjoint). `MultiValueRelation` is the interpretation label, and
+  `SemanticCompatibility` is a separate assessment.
+- Single-valued attributes ignore `is_complete`: equal values are compatible,
+  unequal values are contradictory.
+- Multi-valued attributes use completeness: a subset with an incomplete smaller
+  set is possibly compatible; with a complete smaller set it is a contradiction.
+  Overlap and disjoint are contradictory when at least one side is complete and
+  unresolved when both are incomplete.
+- Missing, `UNKNOWN`, `AMBIGUOUS` or `CONFLICTING` observations are unresolved; a
+  conflicting side is never compared even if it retained a value. Observations
+  are never unioned and `Provenanced.state` is never rewritten.
+
+### Variant signature view
+
+- `build_variant_signature_view(attribute_set)` groups every registered key by
+  `AttributeDefinition.role`.
+- Each `VariantAttribute` exposes the key, role, original `Provenanced` record,
+  selected value, state, invalid/unknown/ambiguous/conflict flags and evidence
+  count.
+- Groups are deterministic. The view does not decide identity or sufficiency;
+  A2.5 owns matching.
+
+### Normalized catalogue read projection
+
+`GET /products/{id}/normalized` reconstructs the `AttributeSet` through
+`AttributeEvidenceRepository.load_active()` and projects every registered key:
+present entries keep their exact `ValueState`, while keys with no evidence are
+reported as `missing`. Candidates are bounded distinct canonical values drawn
+from valid evidence payloads; evidence records, sources and hashes are never
+exposed. Identifier scalars are surfaced through the separate identifiers
+section instead of the attribute list.
+
 ## Limitations
 
-- No category attribute registry or specification extraction (A2.4).
-- No family/variant resolution or product matching (A2.5).
-- No persistence, schema columns, services or API endpoints (A2.6).
-- Bit units, mass units and full-text quantity parsing are not implemented;
-  `parse_unit` resolves a single unit token.
-- Brand alias resolution, color vocabularies and GTIN role assignment need
+- No retailer-text extraction pipeline yet; observations must be supplied by a
+  caller.
+- Product matching is implemented in `app/domain/matching/`; see
+  [Matching documentation](../matching/README.md). Normalization itself does not
+  perform matching.
+- Persistence and API wiring for normalization and matching exist under A2.6;
+  see [Matching documentation](../matching/README.md). Retailer ingestion and
+  the AI agent layer remain unimplemented.
+- No canonicalization stage: `AttributeSet` does not convert values to canonical
+  units, so equivalent measurements in different units remain distinct.
+- No `VOLUME` dimension; bit units are unsupported and `parse_unit` resolves a
+  single unit token.
+- Brand alias resolution, color vocabularies and GTIN role assignment still need
   curated data from later stages.
 
 See [Architecture](../architecture/README.md) for how the domain fits the

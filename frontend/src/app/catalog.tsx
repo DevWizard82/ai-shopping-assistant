@@ -14,7 +14,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -24,7 +24,9 @@ import {
   retailersApi,
   wishlistApi,
   type ListingRead,
+  type NormalizedProductRead,
   type PriceHistoryRead,
+  type ProductOffersRead,
   type ProductRead,
   type RetailerRead,
   type WishlistItemRead,
@@ -44,19 +46,25 @@ import {
   SectionTitle,
   SegmentedControl,
 } from '@/components/ui/basic';
+import { LandedCostForm } from '@/components/ui/landed-cost-form';
+import { LandedCostHistory } from '@/components/ui/landed-cost-history';
+import { NormalizedProductPanel } from '@/components/ui/normalized-product';
 import { PriceHistoryPanel } from '@/components/ui/price-history';
+import { ProductMatchingPanel } from '@/components/ui/product-matching';
+import { RetailerIngestionPanel } from '@/components/ui/retailer-ingestion';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMoney, toNumber } from '@/lib/format';
+import { createRequestGate } from '@/lib/request-gate';
 
-type CatalogTab = 'products' | 'listings' | 'retailers';
+type CatalogTab = 'products' | 'listings' | 'retailers' | 'estimates';
 type ProductViewMode = 'list' | 'grid';
 
 export default function CatalogScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { apiBaseUrl, isAuthenticated, isAdmin } = useApp();
+  const { apiBaseUrl, isAuthenticated, canManageCatalogue } = useApp();
 
   const [tab, setTab] = useState<CatalogTab>('products');
   const [productView, setProductView] = useState<ProductViewMode>('list');
@@ -97,10 +105,34 @@ export default function CatalogScreen() {
   const [listExternalId, setListExternalId] = useState('');
   const [listSeller, setListSeller] = useState('');
 
-  // Expanded Product -> offers
+  // Expanded Product -> normalized details and paginated offers
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
-  const [productListings, setProductListings] = useState<ListingRead[]>([]);
-  const [loadingProductListings, setLoadingProductListings] = useState(false);
+  const [normalizedProduct, setNormalizedProduct] =
+    useState<NormalizedProductRead | null>(null);
+  const [productOffers, setProductOffers] = useState<ProductOffersRead | null>(
+    null,
+  );
+  const [loadingNormalizedProduct, setLoadingNormalizedProduct] =
+    useState(false);
+  const [loadingProductOffers, setLoadingProductOffers] = useState(false);
+  const [normalizedProductError, setNormalizedProductError] = useState<
+    string | null
+  >(null);
+  const [productOffersError, setProductOffersError] = useState<string | null>(
+    null,
+  );
+  const requestGate = useRef(createRequestGate<string>());
+
+  // Expanded Retailer -> search and ingestion workflow
+  const [expandedRetailerId, setExpandedRetailerId] = useState<string | null>(
+    null,
+  );
+
+  // Landed-cost estimation from an offer, plus history refresh.
+  const [estimateListing, setEstimateListing] = useState<ListingRead | null>(
+    null,
+  );
+  const [estimateRefreshKey, setEstimateRefreshKey] = useState(0);
 
   // Expanded Listing -> price history
   const [expandedListingId, setExpandedListingId] = useState<string | null>(null);
@@ -228,7 +260,20 @@ export default function CatalogScreen() {
     void loadAll();
   }, [loadAll, apiBaseUrl]);
 
+  const requireCatalogueAccess = useCallback(() => {
+    if (!canManageCatalogue) {
+      setFeedback({
+        tone: 'danger',
+        message: 'Curator or admin access is required to modify the catalogue.',
+      });
+      return false;
+    }
+    return true;
+  }, [canManageCatalogue]);
+
   const handleCreateProduct = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (prodName.trim().length < 2) {
       setFeedback({
         tone: 'danger',
@@ -265,11 +310,16 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteProduct = async (productId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await productsApi.remove(productId);
       setFeedback({ tone: 'success', message: 'Product removed.' });
-      if (expandedProductId === productId) setExpandedProductId(null);
+      if (expandedProductId === productId) {
+        setExpandedProductId(null);
+        requestGate.current.deactivate();
+      }
       await loadAll();
     } catch (err) {
       setFeedback({
@@ -310,28 +360,66 @@ export default function CatalogScreen() {
     }
   };
 
-  const handleToggleProductOffers = async (productId: string) => {
+  const loadNormalizedProduct = useCallback(async (productId: string) => {
+    setLoadingNormalizedProduct(true);
+    setNormalizedProductError(null);
+    try {
+      const data = await productsApi.normalized(productId);
+      if (requestGate.current.isActive(productId)) setNormalizedProduct(data);
+    } catch (err) {
+      if (requestGate.current.isActive(productId)) {
+        setNormalizedProductError(
+          err instanceof Error ? err.message : 'Could not load normalized product',
+        );
+      }
+    } finally {
+      if (requestGate.current.isActive(productId)) {
+        setLoadingNormalizedProduct(false);
+      }
+    }
+  }, []);
+
+  const loadProductOffers = useCallback(
+    async (productId: string, skip = 0) => {
+      setLoadingProductOffers(true);
+      setProductOffersError(null);
+      try {
+        const data = await productsApi.offers(productId, skip);
+        if (requestGate.current.isActive(productId)) setProductOffers(data);
+      } catch (err) {
+        if (requestGate.current.isActive(productId)) {
+          setProductOffersError(
+            err instanceof Error ? err.message : 'Could not load retailer offers',
+          );
+        }
+      } finally {
+        if (requestGate.current.isActive(productId)) {
+          setLoadingProductOffers(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const handleToggleProductOffers = (productId: string) => {
     if (expandedProductId === productId) {
       setExpandedProductId(null);
+      requestGate.current.deactivate();
       return;
     }
     setExpandedProductId(productId);
-    setLoadingProductListings(true);
-    try {
-      const items = await listingsApi.byProduct(productId);
-      items.sort((a, b) => (toNumber(a.price) ?? 0) - (toNumber(b.price) ?? 0));
-      setProductListings(items);
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not load offers',
-      });
-    } finally {
-      setLoadingProductListings(false);
-    }
+    requestGate.current.activate(productId);
+    setNormalizedProduct(null);
+    setProductOffers(null);
+    setNormalizedProductError(null);
+    setProductOffersError(null);
+    void loadNormalizedProduct(productId);
+    void loadProductOffers(productId);
   };
 
   const handleCreateRetailer = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (retName.trim().length < 2) {
       setFeedback({
         tone: 'danger',
@@ -366,6 +454,8 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteRetailer = async (retailerId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await retailersApi.remove(retailerId);
@@ -381,6 +471,8 @@ export default function CatalogScreen() {
   };
 
   const handleCreateListing = async () => {
+
+    if (!requireCatalogueAccess()) return;
     if (!listProductId || !listRetailerId) {
       setFeedback({
         tone: 'danger',
@@ -429,6 +521,8 @@ export default function CatalogScreen() {
   };
 
   const handleDeleteListing = async (listingId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     setFeedback(null);
     try {
       await listingsApi.remove(listingId);
@@ -467,6 +561,8 @@ export default function CatalogScreen() {
   };
 
   const handleRecordPrice = async (listingId: string) => {
+
+    if (!requireCatalogueAccess()) return;
     if (!newPricePoint.trim()) return;
     setSubmitting(true);
     setFeedback(null);
@@ -499,29 +595,32 @@ export default function CatalogScreen() {
         ? showListingForm
           ? 'Close'
           : 'Add Offer'
-        : showRetailerForm
-          ? 'Close'
-          : 'Add Retailer';
+        : tab === 'retailers'
+          ? showRetailerForm
+            ? 'Close'
+            : 'Add Retailer'
+          : null;
 
   const handleToggleAdd = () => {
+    if (!requireCatalogueAccess()) return;
     if (tab === 'products') setShowProductForm((v) => !v);
     else if (tab === 'listings') setShowListingForm((v) => !v);
-    else setShowRetailerForm((v) => !v);
+    else if (tab === 'retailers') setShowRetailerForm((v) => !v);
   };
 
   return (
     <ScreenShell
-      eyebrow={isAdmin ? 'ADMIN CATALOGUE' : 'COLLECTION INDEX'}
-      title={isAdmin ? 'Catalogue' : 'Explore Deals'}
+      eyebrow={canManageCatalogue ? 'CATALOGUE STUDIO' : 'COLLECTION INDEX'}
+      title={canManageCatalogue ? 'Catalogue' : 'Explore Deals'}
       subtitle={
-        isAdmin
-          ? 'Curate tracked products, manage Moroccan retailers, and publish price snapshots'
-          : 'Compare live Moroccan retail offers, save favorites, and inspect real price history'
+        canManageCatalogue
+          ? 'Curate tracked products, manage retailers, estimate landed costs in MAD, and inspect snapshots'
+          : 'Compare live retail offers, estimate landed costs in MAD, and inspect price & estimate history'
       }
       refreshing={loading}
       onRefresh={() => void loadAll()}
       rightAction={
-        isAdmin ? (
+        canManageCatalogue && activeAddLabel ? (
           <Button
             label={activeAddLabel}
             icon={<Plus size={14} color={theme.ctaText} strokeWidth={1.8} />}
@@ -542,6 +641,12 @@ export default function CatalogScreen() {
           />
         )
       }>
+      {!canManageCatalogue ? (
+        <Banner
+          tone="warning"
+          message="Read-only mode: curator or admin access is required to modify the catalogue."
+        />
+      ) : null}
       {feedback ? (
         <Banner
           tone={feedback.tone}
@@ -559,6 +664,7 @@ export default function CatalogScreen() {
               { value: 'products', label: `Products (${products.length})` },
               { value: 'listings', label: `Offers (${listings.length})` },
               { value: 'retailers', label: `Retailers (${retailers.length})` },
+              { value: 'estimates', label: 'Estimates' },
             ]}
           />
         </View>
@@ -661,7 +767,7 @@ export default function CatalogScreen() {
             </View>
           </View>
 
-          {isAdmin && showProductForm ? (
+          {canManageCatalogue && showProductForm ? (
             <Card variant="elevated" padding="md">
               <SectionTitle title="New Product" ornament />
               <Field
@@ -807,7 +913,7 @@ export default function CatalogScreen() {
                           void handleToggleProductOffers(product.id);
                         }}
                       />
-                      {isAdmin ? (
+                      {canManageCatalogue ? (
                         <Button
                           label="Delete"
                           variant="danger"
@@ -906,7 +1012,7 @@ export default function CatalogScreen() {
                       }
                       onPress={() => void handleToggleWishlist(product.id)}
                     />
-                    {isAdmin ? (
+                    {canManageCatalogue ? (
                       <Button
                         label="Delete"
                         variant="danger"
@@ -922,81 +1028,37 @@ export default function CatalogScreen() {
                   {expanded ? (
                     <View style={styles.nestedWrap}>
                       <Divider />
-                      {loadingProductListings ? (
-                        <LoadingState label="Fetching competing offers..." />
-                      ) : productListings.length === 0 ? (
-                        <Text
-                          style={[
-                            styles.descText,
-                            { color: theme.inkSecondary },
-                          ]}>
-                          No retail offers linked to this product yet. Switch to
-                          Offers to add one.
-                        </Text>
-                      ) : (
-                        <View
-                          style={[
-                            styles.compareBox,
-                            { borderColor: theme.border },
-                          ]}>
-                          {productListings.map((offer, idx) => {
-                            const isBest = idx === 0;
-                            const storeName =
-                              retailerMap.get(offer.retailer_id)?.name ??
-                              offer.seller_name ??
-                              'Retailer';
-                            return (
-                              <View
-                                key={offer.id}
-                                style={[
-                                  styles.compareRow,
-                                  idx > 0 && {
-                                    borderTopWidth: 1,
-                                    borderTopColor: theme.border,
-                                  },
-                                  isBest && { backgroundColor: theme.surfaceWarm },
-                                ]}>
-                                <View style={styles.compareLeft}>
-                                  <Text
-                                    style={[
-                                      styles.nestedTitle,
-                                      {
-                                        color: isBest ? theme.ink : theme.inkBody,
-                                      },
-                                    ]}>
-                                    {storeName}
-                                  </Text>
-                                  <Text
-                                    numberOfLines={1}
-                                    style={[
-                                      styles.descText,
-                                      { color: theme.inkSecondary },
-                                    ]}>
-                                    {offer.title}
-                                  </Text>
-                                </View>
-                                <View style={styles.compareRight}>
-                                  {isBest ? (
-                                    <Badge label="Best price" tone="success" />
-                                  ) : null}
-                                  <PriceText tone={isBest ? 'default' : 'ink'}>
-                                    {formatMoney(offer.price, offer.currency)}
-                                  </PriceText>
-                                  <Pressable
-                                    onPress={() => void Linking.openURL(offer.url)}
-                                    hitSlop={6}>
-                                    <ExternalLink
-                                      size={15}
-                                      color={theme.inkSecondary}
-                                      strokeWidth={1.7}
-                                    />
-                                  </Pressable>
-                                </View>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
+                      {normalizedProductError ? (
+                        <Banner
+                          tone="danger"
+                          message={normalizedProductError}
+                          onDismiss={() => setNormalizedProductError(null)}
+                        />
+                      ) : null}
+                      {loadingNormalizedProduct && !normalizedProduct ? (
+                        <LoadingState label="Loading normalized product..." />
+                      ) : null}
+                      {normalizedProduct ||
+                      productOffers ||
+                      loadingProductOffers ||
+                      productOffersError ? (
+                        <NormalizedProductPanel
+                          product={normalizedProduct}
+                          offers={productOffers}
+                          offersLoading={loadingProductOffers}
+                          offersError={productOffersError}
+                          onOffersPage={(skip) =>
+                            void loadProductOffers(product.id, skip)
+                          }
+                        />
+                      ) : null}
+                      <Divider />
+                      <ProductMatchingPanel
+                        key={product.id}
+                        product={product}
+                        products={products}
+                        isAuthenticated={isAuthenticated}
+                      />
                     </View>
                   ) : null}
                 </Card>
@@ -1009,7 +1071,7 @@ export default function CatalogScreen() {
       {/* OFFERS / LISTINGS TAB */}
       {tab === 'listings' ? (
         <View style={styles.listGap}>
-          {isAdmin && showListingForm ? (
+          {canManageCatalogue && showListingForm ? (
             <Card variant="elevated" padding="md">
               <SectionTitle title="New Retail Offer" ornament />
               <Text style={[styles.pickerLabel, { color: theme.inkSecondary }]}>
@@ -1199,7 +1261,23 @@ export default function CatalogScreen() {
                       }
                       onPress={() => void Linking.openURL(listing.url)}
                     />
-                    {isAdmin ? (
+                    {isAuthenticated ? (
+                      <Button
+                        label={
+                          estimateListing?.id === listing.id
+                            ? 'Hide Estimate Form'
+                            : 'Estimate Landed Cost'
+                        }
+                        variant="secondary"
+                        size="sm"
+                        onPress={() =>
+                          setEstimateListing((current) =>
+                            current?.id === listing.id ? null : listing,
+                          )
+                        }
+                      />
+                    ) : null}
+                    {canManageCatalogue ? (
                       <Button
                         label="Delete"
                         variant="danger"
@@ -1216,6 +1294,20 @@ export default function CatalogScreen() {
                     ) : null}
                   </View>
 
+                  {estimateListing?.id === listing.id ? (
+                    <View style={styles.nestedWrap}>
+                      <Divider />
+                      <LandedCostForm
+                        key={listing.id}
+                        listing={listing}
+                        onCreated={() =>
+                          setEstimateRefreshKey((value) => value + 1)
+                        }
+                        onCancel={() => setEstimateListing(null)}
+                      />
+                    </View>
+                  ) : null}
+
                   {expanded ? (
                     <View style={styles.nestedWrap}>
                       <Divider />
@@ -1229,7 +1321,7 @@ export default function CatalogScreen() {
                         />
                       )}
 
-                      {isAdmin ? (
+                      {canManageCatalogue ? (
                         <View style={styles.recordPriceBar}>
                           <View style={styles.flexOne}>
                             <Field
@@ -1269,7 +1361,7 @@ export default function CatalogScreen() {
       {/* RETAILERS TAB */}
       {tab === 'retailers' ? (
         <View style={styles.listGap}>
-          {isAdmin && showRetailerForm ? (
+          {canManageCatalogue && showRetailerForm ? (
             <Card variant="elevated" padding="md">
               <SectionTitle title="New Retailer" ornament />
               <Field
@@ -1369,7 +1461,24 @@ export default function CatalogScreen() {
                           }
                         />
                       ) : null}
-                      {isAdmin ? (
+                      <Button
+                        label={
+                          expandedRetailerId === retailer.id
+                            ? 'Hide Search'
+                            : 'Search Offers'
+                        }
+                        variant="secondary"
+                        size="sm"
+                        icon={
+                          <Search size={13} color={theme.ink} strokeWidth={2} />
+                        }
+                        onPress={() =>
+                          setExpandedRetailerId((current) =>
+                            current === retailer.id ? null : retailer.id,
+                          )
+                        }
+                      />
+                      {canManageCatalogue ? (
                         <Button
                           label="Delete"
                           variant="danger"
@@ -1386,11 +1495,29 @@ export default function CatalogScreen() {
                       ) : null}
                     </View>
                   </View>
+                  {expandedRetailerId === retailer.id ? (
+                    <View style={styles.nestedWrap}>
+                      <Divider />
+                      <RetailerIngestionPanel
+                        key={retailer.id}
+                        retailer={retailer}
+                        isAuthenticated={isAuthenticated}
+                        canManageCatalogue={canManageCatalogue}
+                      />
+                    </View>
+                  ) : null}
                 </Card>
               );
             })
           )}
         </View>
+      ) : null}
+
+      {tab === 'estimates' ? (
+        <LandedCostHistory
+          isAuthenticated={isAuthenticated}
+          refreshKey={estimateRefreshKey}
+        />
       ) : null}
     </ScreenShell>
   );
@@ -1563,35 +1690,6 @@ const styles = StyleSheet.create({
   },
   nestedWrap: {
     gap: Spacing.three,
-  },
-  compareBox: {
-    borderWidth: 1,
-    borderRadius: Radii.none,
-    overflow: 'hidden',
-  },
-  compareRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    gap: Spacing.three,
-    flexWrap: 'wrap',
-  },
-  compareLeft: {
-    flex: 1,
-    minWidth: 180,
-    gap: 2,
-  },
-  compareRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  nestedTitle: {
-    fontSize: 14,
-    letterSpacing: 0.4,
-    fontFamily: Fonts.sans,
   },
   pickerLabel: {
     fontSize: 11,

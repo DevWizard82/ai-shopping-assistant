@@ -6,19 +6,30 @@ import type {
   ForgotPasswordRequest,
   ForgotPasswordResponse,
   HealthResponse,
+  LandedCostEstimateCreate,
+  LandedCostEstimateListRead,
+  LandedCostEstimateRead,
   ListingCreate,
   ListingRead,
   ListingUpdate,
   LoginRequest,
+  NormalizedProductRead,
   PriceHistoryCreate,
   PriceHistoryRead,
   ProductCreate,
+  ProductMatchRequest,
+  ProductMatchResultRead,
+  ProductOffersRead,
   ProductRead,
   ProductUpdate,
   ResetPasswordRequest,
   ResetPasswordResponse,
   RetailerCreate,
+  RetailerIngestRequest,
+  RetailerIngestResponse,
   RetailerRead,
+  RetailerSearchRequest,
+  RetailerSearchResponse,
   RetailerUpdate,
   SearchResultCreate,
   SearchResultRead,
@@ -72,6 +83,12 @@ export const productsApi = {
   list: (skip = 0, limit = 50) =>
     apiRequest<ProductRead[]>('/products/', { query: { skip, limit } }),
   get: (productId: string) => apiRequest<ProductRead>(`/products/${productId}`),
+  normalized: (productId: string) =>
+    apiRequest<NormalizedProductRead>(`/products/${productId}/normalized`),
+  offers: (productId: string, skip = 0, limit = 20) =>
+    apiRequest<ProductOffersRead>(`/products/${productId}/offers`, {
+      query: { skip, limit },
+    }),
   create: (data: ProductCreate) =>
     apiRequest<ProductRead>('/products/', { method: 'POST', body: data }),
   update: (productId: string, data: ProductUpdate) =>
@@ -81,6 +98,17 @@ export const productsApi = {
     }),
   remove: (productId: string) =>
     apiRequest<void>(`/products/${productId}`, { method: 'DELETE' }),
+};
+
+export const matchingApi = {
+  matchProduct: (leftProductId: string, rightProductId: string) =>
+    apiRequest<ProductMatchResultRead>('/matching/product', {
+      method: 'POST',
+      body: {
+        left_product_id: leftProductId,
+        right_product_id: rightProductId,
+      } satisfies ProductMatchRequest,
+    }),
 };
 
 export const retailersApi = {
@@ -99,6 +127,19 @@ export const retailersApi = {
     }),
   remove: (retailerId: string) =>
     apiRequest<void>(`/retailers/${retailerId}`, { method: 'DELETE' }),
+};
+
+export const retailerIntegrationApi = {
+  search: (retailerId: string, data: RetailerSearchRequest) =>
+    apiRequest<RetailerSearchResponse>(`/retailers/${retailerId}/search`, {
+      method: 'POST',
+      body: data,
+    }),
+  ingest: (retailerId: string, data: RetailerIngestRequest) =>
+    apiRequest<RetailerIngestResponse>(`/retailers/${retailerId}/ingest`, {
+      method: 'POST',
+      body: data,
+    }),
 };
 
 export const listingsApi = {
@@ -130,6 +171,20 @@ export const priceHistoryApi = {
     }),
   remove: (historyId: string) =>
     apiRequest<void>(`/price-history/${historyId}`, { method: 'DELETE' }),
+};
+
+export const landedCostApi = {
+  create: (data: LandedCostEstimateCreate) =>
+    apiRequest<LandedCostEstimateRead>('/landed-cost/estimates', {
+      method: 'POST',
+      body: data,
+    }),
+  get: (estimateId: string) =>
+    apiRequest<LandedCostEstimateRead>(`/landed-cost/estimates/${estimateId}`),
+  list: (skip = 0, limit = 20) =>
+    apiRequest<LandedCostEstimateListRead>('/landed-cost/estimates', {
+      query: { skip, limit },
+    }),
 };
 
 export const sessionsApi = {

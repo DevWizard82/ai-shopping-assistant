@@ -51,7 +51,35 @@ class ProductService:
         self,
         skip: int = 0,
         limit: int = 20,
+        *,
+        category: str | None = None,
+        brand: str | None = None,
+        status: str | None = None,
+        retailer_id: UUID | None = None,
+        q: str | None = None,
     ) -> dict[str, Any]:
+        filters = {
+            "category": category,
+            "brand": brand,
+            "status": status,
+            "retailer_id": retailer_id,
+            "q": q,
+        }
+
+        # Filtered pages are not cached: the existing list cache keys only
+        # include paging, so caching them would mix result sets.
+        if any(value is not None for value in filters.values()):
+            products = await self.repository.get_filtered(
+                skip=skip, limit=limit, **filters
+            )
+            total = await self.repository.count_filtered(**filters)
+            return {
+                "items": [ProductRead.model_validate(product) for product in products],
+                "total": total,
+                "skip": skip,
+                "limit": limit,
+            }
+
         key = product_list(skip=skip, limit=limit)
         cached = await self.cache.get(key)
 

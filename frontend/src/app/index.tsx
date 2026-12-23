@@ -141,8 +141,15 @@ export default function HomeScreen() {
   const router = useRouter();
   const isDesktop = useIsDesktopWeb();
   const { width: windowWidth } = useWindowDimensions();
-  const { apiBaseUrl, health, checkHealth, isAuthenticated, isAdmin, user } =
-    useApp();
+  const {
+    apiBaseUrl,
+    health,
+    checkHealth,
+    isAuthenticated,
+    isAdmin,
+    canManageCatalogue,
+    user,
+  } = useApp();
 
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
@@ -163,6 +170,7 @@ export default function HomeScreen() {
   const [searchResults, setSearchResults] = useState<ListingRead[] | null>(null);
   const [commandBusy, setCommandBusy] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [seedArmed, setSeedArmed] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'danger' | 'warning';
@@ -374,6 +382,19 @@ export default function HomeScreen() {
   };
 
   const handleSeedMoroccanMarket = async () => {
+    if (!canManageCatalogue) {
+      setFeedback({
+        tone: 'danger',
+        message: 'Curator or admin access is required to seed demo data.',
+      });
+      return;
+    }
+    if (!seedArmed) {
+      setSeedArmed(true);
+      return;
+    }
+
+    setSeedArmed(false);
     setSeeding(true);
     setFeedback(null);
     try {
@@ -643,6 +664,13 @@ export default function HomeScreen() {
               onDismiss={() => setFeedback(null)}
             />
           ) : null}
+          {seedArmed ? (
+            <Banner
+              tone="warning"
+              message={`Demo data only: this writes sample retailers, products, offers and price history to ${apiBaseUrl}. Press the seed button again to confirm, or dismiss to cancel.`}
+              onDismiss={() => setSeedArmed(false)}
+            />
+          ) : null}
 
           {/* Expandable Search & AI Brief Drawer */}
           {searchOpen ? (
@@ -834,9 +862,13 @@ export default function HomeScreen() {
               </View>
 
               <View style={styles.alertsActionsRow}>
-                {isAdmin ? (
+                {canManageCatalogue ? (
                   <Button
-                    label="Populate demo market"
+                    label={
+                      seedArmed
+                        ? 'Confirm demo market seed'
+                        : 'Populate demo market'
+                    }
                     variant="secondary"
                     size="sm"
                     loading={seeding}
@@ -998,15 +1030,19 @@ export default function HomeScreen() {
                 <Text
                   style={[styles.mutedCopy, { color: theme.inkSecondary }]}>
                   {products.length === 0
-                    ? isAdmin
+                    ? canManageCatalogue
                       ? 'Populate sample Moroccan retailers and competing offers to browse live prices.'
                       : 'New curated deals will appear here once retailers publish live offers.'
                     : 'Clear the selected category or brand filter to view all items.'}
                 </Text>
                 {products.length === 0 ? (
-                  isAdmin ? (
+                  canManageCatalogue ? (
                     <Button
-                      label="Populate demo market"
+                      label={
+                        seedArmed
+                          ? 'Confirm demo market seed'
+                          : 'Populate demo market'
+                      }
                       size="sm"
                       loading={seeding}
                       onPress={() => void handleSeedMoroccanMarket()}
@@ -1399,7 +1435,7 @@ export default function HomeScreen() {
                     }
                   />
                   <Button
-                    label="Price History"
+                    label="Offers & Landed Cost"
                     onPress={() => {
                       setActiveProductId(null);
                       router.push('/catalog');

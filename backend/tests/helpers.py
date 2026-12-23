@@ -8,15 +8,12 @@ async def register_user(
     email: str,
     password: str = TEST_PASSWORD,
     full_name: str | None = None,
-    role: str = "user",
 ) -> dict:
     payload: dict[str, object] = {
         "email": email,
         "password": password,
         "full_name": full_name,
     }
-    if role != "user":
-        payload["role"] = role
     response = await client.post(
         "/api/v1/auth/register",
         json=payload,
@@ -43,9 +40,8 @@ async def register_and_login(
     email: str,
     password: str = TEST_PASSWORD,
     full_name: str | None = None,
-    role: str = "user",
 ) -> tuple[dict, dict[str, str]]:
-    user = await register_user(client, email, password, full_name, role=role)
+    user = await register_user(client, email, password, full_name)
     headers = await login_user(client, email, password)
     return user, headers
 

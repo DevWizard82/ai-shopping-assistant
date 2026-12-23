@@ -238,12 +238,12 @@ async def test_redis_invalidation_failure_does_not_fail_write():
     session.commit.assert_awaited_once()
 
 
-async def test_retailer_api_uses_cache_dependency(client, admin_headers):
+async def test_retailer_api_uses_cache_dependency(client, curator_headers):
     fake = FakeCache()
     app.dependency_overrides[get_cache] = lambda: fake
 
     created = await client.post(
-        "/api/v1/retailers/", json={"name": "Shop"}, headers=admin_headers
+        "/api/v1/retailers/", json={"name": "Shop"}, headers=curator_headers
     )
     assert created.status_code == 201
 
@@ -255,9 +255,9 @@ async def test_retailer_api_uses_cache_dependency(client, admin_headers):
     assert retailer_list(skip=0, limit=20, active_only=True) in fake.values
 
 
-async def test_retailer_api_works_with_null_cache(client, admin_headers):
+async def test_retailer_api_works_with_null_cache(client, curator_headers):
     created = await client.post(
-        "/api/v1/retailers/", json={"name": "Shop"}, headers=admin_headers
+        "/api/v1/retailers/", json={"name": "Shop"}, headers=curator_headers
     )
     assert created.status_code == 201
     retailer = created.json()
@@ -273,13 +273,13 @@ async def test_retailer_api_works_with_null_cache(client, admin_headers):
     updated = await client.patch(
         f"/api/v1/retailers/{retailer['id']}",
         json={"name": "New name"},
-        headers=admin_headers,
+        headers=curator_headers,
     )
     assert updated.status_code == 200
     assert updated.json()["name"] == "New name"
 
     deleted = await client.delete(
-        f"/api/v1/retailers/{retailer['id']}", headers=admin_headers
+        f"/api/v1/retailers/{retailer['id']}", headers=curator_headers
     )
     assert deleted.status_code == 204
 

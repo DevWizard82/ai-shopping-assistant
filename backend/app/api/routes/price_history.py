@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import AdminUser, get_db
+from app.api.dependencies import CuratorUser, get_db
 from app.schemas.price_history import PriceHistoryCreate, PriceHistoryRead
 from app.services import PriceHistoryService
 
@@ -24,7 +24,7 @@ def get_price_history_service(
 )
 async def record_price(
     data: PriceHistoryCreate,
-    _admin: AdminUser,
+    current_user: CuratorUser,
     service: Annotated[
         PriceHistoryService,
         Depends(get_price_history_service),
@@ -65,7 +65,7 @@ async def get_price_history_record(
 @router.delete("/{history_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_price_history_record(
     history_id: UUID,
-    _admin: AdminUser,
+    current_user: CuratorUser,
     service: Annotated[
         PriceHistoryService,
         Depends(get_price_history_service),

@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import AdminUser, CacheDep, get_db
+from app.api.dependencies import CacheDep, CuratorUser, get_db
 from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
 from app.services import ListingService
 
@@ -25,7 +25,7 @@ def get_listing_service(
 )
 async def create_listing(
     data: ListingCreate,
-    _admin: AdminUser,
+    current_user: CuratorUser,
     service: Annotated[ListingService, Depends(get_listing_service)],
 ):
     return await service.create_listing(data)
@@ -70,7 +70,7 @@ async def get_listing(
 async def update_listing(
     listing_id: UUID,
     data: ListingUpdate,
-    _admin: AdminUser,
+    current_user: CuratorUser,
     service: Annotated[ListingService, Depends(get_listing_service)],
 ):
     return await service.update_listing(listing_id, data)
@@ -82,7 +82,7 @@ async def update_listing(
 )
 async def delete_listing(
     listing_id: UUID,
-    _admin: AdminUser,
+    current_user: CuratorUser,
     service: Annotated[ListingService, Depends(get_listing_service)],
 ):
     await service.delete_listing(listing_id)
