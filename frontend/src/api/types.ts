@@ -713,3 +713,56 @@ export interface LandedCostEstimateListRead {
   skip: number;
   limit: number;
 }
+
+export interface LandedCostInsightCreate {
+  estimate_id: string;
+  target_listing_id: string;
+}
+
+export interface ComparabilityRead {
+  status: string;
+  reasons: string[];
+  estimate_id: string;
+  target_offer_key: string;
+  owner_matches: boolean;
+  listing_matches: boolean | null;
+  product_matches: boolean | null;
+  quantity_comparable: boolean | null;
+  destination_comparable: boolean | null;
+  import_regime_comparable: boolean | null;
+  hs_code_comparable: boolean | null;
+  origin_comparable: boolean | null;
+  currency_supported: boolean;
+  estimate_complete: boolean;
+  estimate_fresh: boolean;
+  fx_fresh: boolean;
+  estimate_age: string | null;
+  evaluated_at: string;
+}
+
+export interface InsightWarningRead {
+  code: string;
+  detail: string;
+}
+
+export interface LandedCostInsightRead {
+  status: 'available' | 'unavailable';
+  absence_reason: string | null;
+  target_offer_key: string;
+  listing_id: string;
+  product_id: string;
+  estimate_id: string | null;
+  estimate_listing_id: string | null;
+  estimate_product_id: string | null;
+  comparability: ComparabilityRead | null;
+  listing_price: MoneyRead;
+  exact_total: MoneyRead | null;
+  display_total: MoneyRead | null;
+  display_currency: string;
+  estimate_created_at: string | null;
+  estimate_as_of: string | null;
+  fx_snapshots: FxSnapshotRead[];
+  rule_references: RuleReferenceRead[];
+  difference_from_listing_price: MoneyRead | null;
+  warnings: InsightWarningRead[];
+}

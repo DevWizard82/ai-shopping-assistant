@@ -50,6 +50,7 @@ import {
 } from '@/components/ui/basic';
 import { LandedCostForm } from '@/components/ui/landed-cost-form';
 import { LandedCostHistory } from '@/components/ui/landed-cost-history';
+import { LandedCostInsightPanel } from '@/components/ui/landed-cost-insight';
 import { NormalizedProductPanel } from '@/components/ui/normalized-product';
 import { PriceHistoryPanel } from '@/components/ui/price-history';
 import { ProductMatchingPanel } from '@/components/ui/product-matching';
@@ -154,6 +155,9 @@ export default function CatalogScreen() {
     null,
   );
   const [estimateRefreshKey, setEstimateRefreshKey] = useState(0);
+  const [insightListing, setInsightListing] = useState<ListingRead | null>(
+    null,
+  );
 
   // Expanded Listing -> price history
   const [expandedListingId, setExpandedListingId] = useState<string | null>(null);
@@ -1455,11 +1459,29 @@ export default function CatalogScreen() {
                         }
                         variant="secondary"
                         size="sm"
-                        onPress={() =>
+                        onPress={() => {
+                          setInsightListing(null);
                           setEstimateListing((current) =>
                             current?.id === listing.id ? null : listing,
-                          )
+                          );
+                        }}
+                      />
+                    ) : null}
+                    {isAuthenticated ? (
+                      <Button
+                        label={
+                          insightListing?.id === listing.id
+                            ? 'Hide Insight'
+                            : 'Landed-Cost Insight'
                         }
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => {
+                          setEstimateListing(null);
+                          setInsightListing((current) =>
+                            current?.id === listing.id ? null : listing,
+                          );
+                        }}
                       />
                     ) : null}
                     {canManageCatalogue ? (
@@ -1489,6 +1511,18 @@ export default function CatalogScreen() {
                           setEstimateRefreshKey((value) => value + 1)
                         }
                         onCancel={() => setEstimateListing(null)}
+                      />
+                    </View>
+                  ) : null}
+
+                  {insightListing?.id === listing.id ? (
+                    <View style={styles.nestedWrap}>
+                      <Divider />
+                      <LandedCostInsightPanel
+                        key={`insight-${listing.id}`}
+                        listing={listing}
+                        isAuthenticated={isAuthenticated}
+                        refreshKey={estimateRefreshKey}
                       />
                     </View>
                   ) : null}
