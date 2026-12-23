@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  type GestureResponderEvent,
   type StyleProp,
   type TextInputProps,
   type TextStyle,
@@ -17,12 +18,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import {
   BottomTabInset,
   Fonts,
   MaxContentWidth,
   Radii,
-  SidebarWidth,
   Spacing,
 } from '@/constants/theme';
 import { useIsDesktopWeb } from '@/hooks/use-responsive';
@@ -30,8 +31,27 @@ import { useTheme } from '@/hooks/use-theme';
 
 export { useIsDesktopWeb };
 
+export function EditorialDivider({
+  compact = false,
+}: {
+  compact?: boolean;
+  align?: 'center' | 'left';
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={[
+        styles.divider,
+        compact && { marginVertical: 2 },
+        { backgroundColor: theme.border },
+      ]}
+    />
+  );
+}
+
 export function ScreenShell({
   title,
+  eyebrow: _eyebrow,
   subtitle,
   rightAction,
   refreshing,
@@ -40,6 +60,7 @@ export function ScreenShell({
   children,
 }: {
   title?: string;
+  eyebrow?: string;
   subtitle?: string;
   rightAction?: React.ReactNode;
   refreshing?: boolean;
@@ -55,12 +76,12 @@ export function ScreenShell({
       style={[
         styles.safe,
         { backgroundColor: theme.canvas },
-        isDesktopWeb && { paddingLeft: SidebarWidth },
       ]}>
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, { backgroundColor: theme.canvas }]}
         contentContainerStyle={[
           styles.scrollContent,
+          { minHeight: '100%' },
           Platform.OS === 'web' && !isDesktopWeb && styles.mobileWebTop,
           isDesktopWeb && styles.desktopWebPad,
         ]}
@@ -70,7 +91,7 @@ export function ScreenShell({
             <RefreshControl
               refreshing={Boolean(refreshing)}
               onRefresh={onRefresh}
-              tintColor={theme.cobalt}
+              tintColor={theme.ink}
             />
           ) : undefined
         }>
@@ -91,9 +112,10 @@ export function ScreenShell({
                   </Text>
                 ) : null}
               </View>
-              {rightAction ? (
-                <View style={styles.headerRight}>{rightAction}</View>
-              ) : null}
+              <View style={styles.headerRight}>
+                {rightAction}
+                <AnimatedThemeToggler size={40} iconSize={18} strokeWidth={1.85} />
+              </View>
             </View>
           ) : null}
           {children}
@@ -110,7 +132,7 @@ export function Card({
   style,
 }: {
   children: React.ReactNode;
-  variant?: 'outlined' | 'elevated' | 'subtle';
+  variant?: 'outlined' | 'elevated' | 'subtle' | 'warm';
   padding?: 'sm' | 'md' | 'lg';
   style?: StyleProp<ViewStyle>;
 }) {
@@ -126,21 +148,22 @@ export function Card({
     variant === 'elevated'
       ? {
           backgroundColor: theme.surface,
-          borderWidth: 0,
+          borderColor: theme.borderLight,
+          borderWidth: 1,
           ...Platform.select({
             web: {
-              boxShadow: '0 8px 30px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04)',
+              boxShadow: '0 8px 28px rgba(42, 24, 94, 0.08)',
             } as ViewStyle,
             default: {
-              shadowColor: '#0F172A',
+              shadowColor: '#2A185E',
               shadowOpacity: 0.08,
               shadowRadius: 16,
               shadowOffset: { width: 0, height: 6 },
-              elevation: 3,
+              elevation: 2,
             },
           }),
         }
-      : variant === 'subtle'
+      : variant === 'warm' || variant === 'subtle'
         ? {
             backgroundColor: theme.surfaceSubtle,
             borderWidth: 0,
@@ -162,6 +185,7 @@ export function SectionTitle({
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  ornament?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -192,7 +216,7 @@ export function Button({
   label: string;
   onPress: () => void;
   icon?: React.ReactNode;
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'emerald';
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'emerald' | 'accent';
   size?: 'sm' | 'md' | 'lg';
   disabled?: boolean;
   loading?: boolean;
@@ -201,8 +225,8 @@ export function Button({
   const theme = useTheme();
 
   const bg =
-    variant === 'primary'
-      ? theme.cobalt
+    variant === 'primary' || variant === 'accent'
+      ? theme.ctaBg
       : variant === 'emerald'
         ? theme.emerald
         : variant === 'danger'
@@ -212,11 +236,13 @@ export function Button({
             : 'transparent';
 
   const fg =
-    variant === 'primary' || variant === 'emerald'
-      ? '#FFFFFF'
-      : variant === 'danger'
-        ? theme.crimson
-        : theme.ink;
+    variant === 'primary' || variant === 'accent'
+      ? theme.ctaText
+      : variant === 'emerald'
+        ? '#FFFFFF'
+        : variant === 'danger'
+          ? theme.crimson
+          : theme.ink;
 
   const borderColor = variant === 'ghost' ? theme.borderStrong : 'transparent';
 
@@ -235,7 +261,7 @@ export function Button({
           backgroundColor: bg,
           borderColor,
           borderWidth: variant === 'ghost' ? 1 : 0,
-          opacity: disabled || loading ? 0.48 : pressed ? 0.88 : 1,
+          opacity: disabled || loading ? 0.45 : pressed ? 0.85 : 1,
           transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
         },
         style,
@@ -285,8 +311,8 @@ export function Field({
         style={[
           styles.inputContainer,
           {
-            backgroundColor: theme.canvas,
-            borderColor: focused ? theme.cobalt : theme.border,
+            backgroundColor: theme.surfaceSubtle,
+            borderColor: focused ? theme.ink : theme.borderLight,
           },
         ]}>
         {leadingIcon ? (
@@ -318,24 +344,26 @@ export function Field({
 export function Badge({
   label,
   tone = 'neutral',
+  variant = 'fill',
   dot = false,
   icon,
 }: {
   label: string;
   tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'accent';
+  variant?: 'fill' | 'border';
   dot?: boolean;
   icon?: React.ReactNode;
 }) {
   const theme = useTheme();
   const bg =
-    tone === 'success'
-      ? theme.emeraldSoft
-      : tone === 'danger'
-        ? theme.crimsonSoft
-        : tone === 'warning'
-          ? theme.amberSoft
-          : tone === 'accent'
-            ? theme.cobaltSoft
+    variant === 'border'
+      ? 'transparent'
+      : tone === 'success'
+        ? theme.emeraldSoft
+        : tone === 'danger'
+          ? theme.crimsonSoft
+          : tone === 'warning'
+            ? theme.amberSoft
             : theme.surfaceSubtle;
 
   const fg =
@@ -345,12 +373,18 @@ export function Badge({
         ? theme.crimson
         : tone === 'warning'
           ? theme.amber
-          : tone === 'accent'
-            ? theme.cobaltInk
-            : theme.inkSecondary;
+          : theme.ink;
 
   return (
-    <View style={[styles.badge, { backgroundColor: bg }]}>
+    <View
+      style={[
+        styles.badge,
+        {
+          backgroundColor: bg,
+          borderColor: variant === 'border' ? theme.borderStrong : 'transparent',
+          borderWidth: variant === 'border' ? 1 : 0,
+        },
+      ]}>
       {dot ? <View style={[styles.badgeDot, { backgroundColor: fg }]} /> : null}
       {icon ? <View style={styles.badgeIcon}>{icon}</View> : null}
       <Text style={[styles.badgeText, { color: fg }]}>{label}</Text>
@@ -365,27 +399,25 @@ export function SegmentedControl<T extends string>({
 }: {
   options: { value: T; label: string }[];
   value: T;
-  onChange: (next: T) => void;
+  onChange: (next: T, event?: GestureResponderEvent) => void;
 }) {
   const theme = useTheme();
   return (
     <View
       style={[
         styles.segmentedWrap,
-        { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+        { backgroundColor: theme.surfaceSubtle },
       ]}>
       {options.map((opt) => {
         const active = opt.value === value;
         return (
           <Pressable
             key={opt.value}
-            onPress={() => onChange(opt.value)}
+            onPress={(event) => onChange(opt.value, event)}
             style={[
               styles.segmentedItem,
               active && {
                 backgroundColor: theme.surface,
-                borderColor: theme.border,
-                borderWidth: 1,
               },
             ]}>
             <Text
@@ -393,7 +425,7 @@ export function SegmentedControl<T extends string>({
                 styles.segmentedLabel,
                 {
                   color: active ? theme.ink : theme.inkSecondary,
-                  fontWeight: active ? '700' : '500',
+                  fontWeight: active ? '600' : '500',
                 },
               ]}>
               {opt.label}
@@ -444,7 +476,7 @@ export function Banner({
           onPress={onDismiss}
           hitSlop={8}
           accessibilityLabel="Dismiss notice">
-          <X size={15} color={fg} strokeWidth={2.2} />
+          <X size={15} color={fg} strokeWidth={2} />
         </Pressable>
       ) : null}
     </View>
@@ -467,7 +499,7 @@ export function EmptyState({
     <View
       style={[
         styles.emptyState,
-        { backgroundColor: theme.surface, borderColor: theme.border },
+        { backgroundColor: theme.surface, borderColor: theme.borderLight },
       ]}>
       {icon ? (
         <View
@@ -493,7 +525,7 @@ export function LoadingState({ label = 'Loading...' }: { label?: string }) {
   const theme = useTheme();
   return (
     <View style={styles.loadingState}>
-      <ActivityIndicator size="small" color={theme.cobalt} />
+      <ActivityIndicator size="small" color={theme.ink} />
       <Text style={[styles.loadingText, { color: theme.inkSecondary }]}>
         {label}
       </Text>
@@ -509,28 +541,21 @@ export function PriceText({
 }: {
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg';
-  tone?: 'default' | 'emerald' | 'cobalt' | 'muted';
+  tone?: 'default' | 'emerald' | 'cobalt' | 'muted' | 'ink';
   style?: StyleProp<TextStyle>;
 }) {
   const theme = useTheme();
   const color =
     tone === 'emerald'
       ? theme.emerald
-      : tone === 'cobalt'
-        ? theme.cobalt
-        : tone === 'muted'
-          ? theme.inkSecondary
-          : theme.ink;
+      : tone === 'muted'
+        ? theme.inkSecondary
+        : theme.ink;
 
-  const fontSize = size === 'lg' ? 20 : size === 'sm' ? 13 : 16;
+  const fontSize = size === 'lg' ? 19 : size === 'sm' ? 13 : 15;
 
   return (
-    <Text
-      style={[
-        styles.priceText,
-        { color, fontSize },
-        style,
-      ]}>
+    <Text style={[styles.priceText, { color, fontSize }, style]}>
       {children}
     </Text>
   );
@@ -568,18 +593,18 @@ const styles = StyleSheet.create({
   scrollContent: {
     width: '100%',
     paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.six,
+    paddingTop: Spacing.three,
+    paddingBottom: BottomTabInset + Spacing.five,
     alignItems: 'center',
   },
   mobileWebTop: {
-    paddingTop: Spacing.four,
-    paddingBottom: 92,
+    paddingTop: Spacing.three,
+    paddingBottom: 128,
   },
   desktopWebPad: {
     paddingHorizontal: Spacing.five,
-    paddingTop: Spacing.five,
-    paddingBottom: Spacing.six,
+    paddingTop: Spacing.four + 4,
+    paddingBottom: 128,
   },
   inner: {
     width: '100%',
@@ -595,23 +620,30 @@ const styles = StyleSheet.create({
   },
   headerTextWrap: {
     flex: 1,
-    minWidth: 220,
-    gap: 4,
+    minWidth: 200,
+    gap: 3,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
   },
+  themeIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   screenTitle: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: -0.75,
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.7,
     fontFamily: Fonts.sans,
   },
   screenSubtitle: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 20,
     fontFamily: Fonts.sans,
   },
   card: {
@@ -619,10 +651,10 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   cardPadSm: {
-    padding: Spacing.two + 4,
+    padding: Spacing.two + 6,
   },
   cardPadMd: {
-    padding: Spacing.three + 4,
+    padding: Spacing.three + 2,
   },
   cardPadLg: {
     padding: Spacing.four,
@@ -636,13 +668,13 @@ const styles = StyleSheet.create({
   },
   sectionTitleWrap: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 150,
     gap: 2,
   },
   sectionTitle: {
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.35,
     fontFamily: Fonts.sans,
   },
   sectionSubtitle: {
@@ -651,24 +683,23 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   button: {
-    borderRadius: Radii.md,
+    borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     gap: 7,
   },
   buttonSm: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.sm + 2,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   buttonMd: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 11,
   },
   buttonLg: {
-    paddingHorizontal: 20,
-    paddingVertical: 13,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
   },
   buttonIcon: {
     alignItems: 'center',
@@ -680,18 +711,17 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   buttonLabelSm: {
-    fontSize: 13,
+    fontSize: 12.5,
   },
   buttonLabelLg: {
     fontSize: 15,
-    fontWeight: '700',
   },
   fieldWrap: {
     gap: 6,
   },
   fieldLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '500',
     fontFamily: Fonts.sans,
   },
   inputContainer: {
@@ -699,8 +729,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderRadius: Radii.md,
-    paddingHorizontal: 12,
-    minHeight: 42,
+    paddingHorizontal: 14,
+    minHeight: 44,
     gap: 8,
   },
   leadingIcon: {
@@ -726,7 +756,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   badgeDot: {
     width: 6,
@@ -738,22 +768,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     fontFamily: Fonts.sans,
   },
   segmentedWrap: {
     flexDirection: 'row',
-    borderRadius: Radii.md,
-    borderWidth: 1,
+    borderRadius: Radii.pill,
     padding: 4,
     gap: 4,
   },
   segmentedItem: {
     flex: 1,
     paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: Radii.sm + 1,
+    paddingHorizontal: 12,
+    borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -772,8 +801,8 @@ const styles = StyleSheet.create({
   bannerText: {
     flex: 1,
     fontSize: 13,
-    lineHeight: 19,
-    fontWeight: '600',
+    lineHeight: 18,
+    fontWeight: '500',
     fontFamily: Fonts.sans,
   },
   emptyState: {
@@ -799,14 +828,14 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   emptyDesc: {
-    fontSize: 14,
-    textAlign: 'center',
+    fontSize: 13.5,
     lineHeight: 20,
-    maxWidth: 420,
+    textAlign: 'center',
+    maxWidth: 400,
     fontFamily: Fonts.sans,
   },
   emptyAction: {
-    marginTop: Spacing.one,
+    marginTop: 6,
   },
   loadingState: {
     flexDirection: 'row',
@@ -817,19 +846,16 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 13,
-    fontWeight: '500',
     fontFamily: Fonts.sans,
   },
   priceText: {
-    fontFamily: Fonts.mono,
-    fontWeight: '600',
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
     fontVariant: ['tabular-nums'],
-    letterSpacing: -0.3,
   },
   mono: {
+    fontSize: 11.5,
     fontFamily: Fonts.mono,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
   },
   divider: {
     height: 1,

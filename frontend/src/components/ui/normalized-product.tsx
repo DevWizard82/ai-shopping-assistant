@@ -104,7 +104,11 @@ export function NormalizedProductPanel({
             </View>
           ) : null}
 
-          <View style={[styles.table, { borderColor: theme.border }]}>
+          <View
+            style={[
+              styles.table,
+              { borderColor: theme.border, backgroundColor: theme.surface },
+            ]}>
             {product.attributes.map((attribute) => (
               <View
                 key={attribute.key}
@@ -150,7 +154,11 @@ export function NormalizedProductPanel({
       {offersLoading && !offers ? (
         <LoadingState label="Fetching retailer offers..." />
       ) : offers && offers.items.length > 0 ? (
-        <View style={[styles.offersBox, { borderColor: theme.border }]}>
+        <View
+          style={[
+            styles.offersBox,
+            { borderColor: theme.border, backgroundColor: theme.surface },
+          ]}>
           {offers.items.map((offer, index) => (
             <View
               key={offer.id}

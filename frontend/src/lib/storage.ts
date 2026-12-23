@@ -53,3 +53,42 @@ export const apiUrlStorage = new ValueStorage(
   Platform.OS === 'web' ? webUrlStore : secureStore,
   'aisa_api_base_url',
 );
+
+const memoryPrefs = new Map<string, string>();
+
+/**
+ * Synchronous storage strictly for non-secret UI preferences (theme mode,
+ * onboarding dismissal). Authentication tokens MUST use `authStorage`.
+ */
+export const storage = {
+  getItem(key: string): string | null {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return memoryPrefs.get(key) ?? null;
+      }
+    }
+    return memoryPrefs.get(key) ?? null;
+  },
+  setItem(key: string, value: string): void {
+    memoryPrefs.set(key, value);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // Storage unavailable in private mode; memory fallback already updated.
+      }
+    }
+  },
+  removeItem(key: string): void {
+    memoryPrefs.delete(key);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  },
+};
