@@ -1105,7 +1105,7 @@ export default function HomeScreen() {
                           {product.brand || product.category || 'Featured'}
                         </Text>
                         <Text
-                          numberOfLines={1}
+                          numberOfLines={2}
                           style={[
                             styles.productModel,
                             { color: theme.inkSecondary },
