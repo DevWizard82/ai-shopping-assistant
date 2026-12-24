@@ -34,6 +34,7 @@ resources (**Implemented**, optional); the Expo app exists but has no API client
 | [Foreign exchange](fx/README.md) | Directed-rate provider contract, manual provider, immutable snapshots, freshness policy and resolver errors |
 | [Customs and tax rules](customs-rules/README.md) | Versioned rule registry, provenance, effective dates, resolver outcomes and verified-source limitations |
 | [Shipping and delivery costs](shipping-costs/README.md) | Explicit shipping, insurance and domestic-delivery inputs, shipment context and A3.2 directive mapping |
+| [Pricing statistics](pricing/README.md) | Exact Decimal price statistics, observation eligibility, duplicate treatment, confidence, time windows, freshness and volatility |
 | [Database](database/README.md) | Complete ERD, per-table reference, schema design and consistency notes |
 | [API](api/README.md) | Every registered endpoint, authentication, request/response schemas, errors |
 | [Security](security/README.md) | Authentication, authorization, ownership rules, secrets and limitations |

@@ -121,6 +121,11 @@ async def _listings(session_factory):
         return list((await session.execute(select(ProductListing))).scalars())
 
 
+async def _price_history(session_factory):
+    async with session_factory() as session:
+        return list((await session.execute(select(PriceHistory))).scalars())
+
+
 async def _ingest(
     service: IngestionService,
     retailer_id,
@@ -311,6 +316,17 @@ async def test_price_history_only_on_change_and_currency_preserved(session_facto
     assert await _count(session_factory, PriceHistory) == 3
     listings = await _listings(session_factory)
     assert listings[0].currency == "EUR"
+
+    rows = await _price_history(session_factory)
+    assert len({row.observation_key for row in rows}) == 3
+    assert all(row.observed_at == OBSERVED_AT for row in rows)
+    assert all(row.source_kind == "retailer_ingestion" for row in rows)
+    assert all(row.retailer_observation_id is not None for row in rows)
+    assert all(row.listing_reference == row.listing_id for row in rows)
+    assert all(row.product_id is not None for row in rows)
+    assert all(row.retailer_id is not None for row in rows)
+    assert all(row.listing_title for row in rows)
+    assert all(row.retailer_name for row in rows)
 
 
 # --- Idempotency and concurrency -----------------------------------------

@@ -29,7 +29,7 @@ flowchart LR
         Security["Security<br/>JWT + Argon2id"]
         Handlers["Exception handlers"]
         Services["Services<br/>business logic + transactions"]
-        Domain["Domain<br/>Money, normalization,<br/>matching, landed cost"]
+        Domain["Domain<br/>Money, normalization,<br/>matching, pricing,<br/>landed cost"]
         Repos["Repositories<br/>queries + flush"]
         Models["SQLAlchemy models<br/>models/"]
         Cache["CacheService<br/>RedisCache / NullCache"]
@@ -73,7 +73,7 @@ Current responsibilities:
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Expo app | Five tabs (Discover, Catalogue, Sessions, Wishlist, Account), typed API client, JWT auth | Implemented (MVP) |
+| Expo app | Five destinations (Home, Explore, Ask AI, My List, Profile), onboarding/auth screens, typed API client, JWT auth | Implemented (MVP) |
 | API routes | HTTP contracts for the registered resource groups | Implemented |
 | Pydantic schemas | Request validation and response serialization | Implemented |
 | Services | Business rules, ownership checks, transactions, cache | Implemented |
@@ -233,8 +233,10 @@ The landed-cost slice spans `app/domain/landed_cost/` (deterministic calculator)
 `app/fx/` (directed rates, snapshots and freshness), `app/customs/` (versioned
 verified rules) and `app/shipping/` (explicit logistics facts).
 `app/services/landed_cost.py` orchestrates them and persists immutable
-`landed_cost_estimates` snapshots; `app/api/routes/landed_cost.py` exposes the
-authenticated API. See [Landed cost](../landed-cost/README.md).
+`landed_cost_estimates` snapshots; `app/services/landed_cost_insight.py`
+composes the owner-scoped A4.7/A4.8 target-only insight; and
+`app/api/routes/landed_cost.py` exposes the authenticated API. See
+[Landed cost](../landed-cost/README.md) and [Pricing statistics](../pricing/README.md).
 
 ---
 
@@ -242,13 +244,15 @@ authenticated API. See [Landed cost](../landed-cost/README.md).
 
 ### Implemented integration
 
-The Expo Router app in `frontend/src` has five tabs - Discover, Catalogue,
-Sessions, Wishlist and Account - plus a typed API client
-(`src/api/client.ts`, `endpoints.ts`, `types.ts`) that calls the FastAPI
-catalogue, authentication and user-owned resource endpoints over JSON/HTTP.
+The Expo Router app in `frontend/src` has five primary destinations - Home,
+Explore, Ask AI, My List and Profile - plus onboarding and authentication
+screens and a typed API client (`src/api/client.ts`, `endpoints.ts`,
+`types.ts`) that calls the FastAPI catalogue, authentication, user-owned
+resource, matching, retailer-integration and landed-cost endpoints over
+JSON/HTTP.
 
 - The API base URL defaults to `http://localhost:8000/api/v1` and can be
-  overridden by `EXPO_PUBLIC_API_URL` or the Account screen.
+  overridden by `EXPO_PUBLIC_API_URL` or the Profile/Account screen.
 - Requests attach a bearer token when authenticated; FastAPI `detail` errors
   become `ApiError`; a 401 logs the user out.
 - `AppContext` holds token, user, API origin and health state.
@@ -256,8 +260,9 @@ catalogue, authentication and user-owned resource endpoints over JSON/HTTP.
   browser reload requires signing in again.
 - The API origin must be explicitly trusted, and a token is bound to the origin
   it authenticated against; changing origin clears authentication first.
-- The app does **not** yet call the normalization, matching or
-  retailer-ingestion endpoints, and no normalized/candidate UI exists.
+- The app calls normalization, matching, retailer-integration and landed-cost
+  endpoints from the Explore/catalogue experience. Statistics and deal
+  evaluation remain domain-level without dedicated API or UI workflows.
 
 See [Frontend documentation](../frontend/README.md).
 
@@ -267,12 +272,12 @@ See [Frontend documentation](../frontend/README.md).
 sequenceDiagram
     autonumber
     participant U as User
-    participant App as Discover screen
+    participant App as Home / Explore screen
     participant C as API client
     participant API as FastAPI
     participant DB as PostgreSQL
 
-    U->>App: open Discover
+    U->>App: open Home or Explore
     App->>C: GET /products/ (skip, limit)
     C->>API: HTTP request with optional Bearer token
     API->>DB: SELECT products

@@ -134,9 +134,11 @@ a list of allowed statuses.
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/price-history/` | Curator/admin | Record a price point | `PriceHistoryCreate` | `201 PriceHistoryRead` | 404 listing, 422 |
-| GET | `/price-history/listing/{listing_id}` | Public | History for a listing | — | `200 list[PriceHistoryRead]` | 404 listing |
+| GET | `/price-history/listing/{listing_id}` | Public | History for a listing | `skip`, `limit` (1–100), optional `from`/`to` timestamps | `200 list[PriceHistoryRead]` | 404 when neither the listing nor retained history exists, 422 invalid pagination/date range |
 | GET | `/price-history/{history_id}` | Public | Get one record | — | `200 PriceHistoryRead` | 404 |
 | DELETE | `/price-history/{history_id}` | Curator/admin | Delete a record | — | `204` | 404 |
+
+Listing history is ordered by `observed_at` descending, then `recorded_at` descending, then `id` descending. `from`/`to` filter on `observed_at` and must be timezone-aware. A deleted listing’s retained history is still returned by its original `listing_id`; `listing_id` is then null while `listing_reference` and snapshot fields remain.
 
 ### Search results
 
@@ -231,7 +233,7 @@ inherit `ORMBaseSchema` (`from_attributes=True`).
 | Schema | Fields |
 | --- | --- |
 | `PriceHistoryCreate` | `listing_id`, `price` (≥ 0, 12,2), `currency` (3) |
-| `PriceHistoryRead` | `id`, `listing_id`, `price`, `currency`, `recorded_at` |
+| `PriceHistoryRead` | `id`, `listing_id` (nullable), `listing_reference`, `price`, `currency`, `observed_at`, `recorded_at`, `source_kind`, `source_reference`, `retailer_observation_id`, `availability`, `condition`, `observation_key`, `product_id`, `retailer_id`, `product_name`, `retailer_name`, `listing_title`, `listing_url` |
 
 ### Shopping sessions
 
@@ -388,6 +390,7 @@ Both GET endpoints use existing persisted state only: they never normalize, inge
 | POST | `/landed-cost/estimates` | Bearer | Calculate and persist one estimate for a listing |
 | GET | `/landed-cost/estimates/{estimate_id}` | Bearer, owner | Retrieve one persisted estimate |
 | GET | `/landed-cost/estimates?skip=0&limit=20` | Bearer, owner | List the caller's estimates (limit 1–100) |
+| POST | `/landed-cost/insights` | Bearer, estimate owner | Target-only landed-cost insight for one owned estimate and one listing |
 
 Ownership is enforced in the service: another user's estimate returns **404**, not 403.
 
@@ -437,3 +440,30 @@ Missing or stale FX rates are recorded in `fx_errors`; provider failure returns
 
 The list endpoint returns `{items, total_returned, skip, limit}` with summary
 items only.
+
+### Target-only landed-cost insight (A4.9)
+
+```http
+POST /api/v1/landed-cost/insights
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"estimate_id": "<uuid>", "target_listing_id": "<uuid>"}
+```
+
+The server loads the estimate with the caller's owner scope, resolves the target listing, maps persisted snapshots to the A4.7/A4.8 domain, and returns the insight without persisting or recalculating anything. Another user's estimate and an unknown estimate both return **404**. Admin has no bypass.
+
+Response is `LandedCostInsightRead` with:
+
+- `status`: `available` or `unavailable`;
+- `absence_reason`: `estimate_not_provided` or `comparability_rejected` when unavailable;
+- target offer, listing and product identity;
+- estimate identity and estimate listing/product snapshots;
+- `listing_price` in its original currency;
+- exact and display MAD totals when available;
+- `comparability` with every typed rejection reason;
+- `fx_snapshots` and `rule_references`;
+- `difference_from_listing_price` only when both amounts are MAD (a cost difference, not savings);
+- structured warnings.
+
+Only MAD landed-cost totals are supported. Public catalogue responses never include estimate data.

@@ -1,9 +1,11 @@
 # Frontend
 
-Status: **Implemented MVP**. The Expo app has five tabs, JWT authentication and a
-typed API client for the existing catalogue and user APIs. The Catalogue screen
-consumes the normalized catalogue read endpoints, the product matching endpoint,
-the retailer search/ingestion workflow and the landed-cost estimate API. No
+Status: **Implemented MVP**. The Expo app has five primary destinations (Home,
+Explore, Ask AI, My List, Profile) plus onboarding and authentication screens,
+JWT authentication and a typed API client for the existing catalogue and user
+APIs. The Explore/catalogue experience consumes the normalized catalogue read
+endpoints, the product matching endpoint, the retailer search/ingestion workflow
+and the landed-cost estimate/insight APIs. No
 production retailer adapter is registered, so real retailer searches currently
 report an unavailable adapter. The production customs registry and FX provider
 are also empty, so landed-cost estimates are partial or unavailable rather than
@@ -48,15 +50,23 @@ frontend/
     │   ├── types.ts         request/response interfaces
     │   └── index.ts
     ├── app/
-    │   ├── _layout.tsx      SafeArea + theme + AppProvider + tabs
-    │   ├── index.tsx        Discover
-    │   ├── catalog.tsx      Catalogue
-    │   ├── sessions.tsx     Sessions
-    │   ├── wishlist.tsx     Wishlist
-    │   └── account.tsx      Account and API connection
-    ├── components/          UI kit, tabs, themed primitives, price history,
-    │                        normalized product, matching, retailer ingestion
-    │                        and landed-cost form/result/history panels
+    │   ├── _layout.tsx      SafeArea + theme + AppProvider + navigation
+    │   ├── index.tsx        Home
+    │   ├── catalog.tsx      Explore/catalogue
+    │   ├── sessions.tsx     Ask AI
+    │   ├── wishlist.tsx     My List
+    │   ├── account.tsx      Profile and API connection
+    │   ├── sign-in.tsx      Sign in
+    │   ├── sign-up.tsx      Registration
+    │   ├── login.tsx        Alternate login route
+    │   ├── welcome-carousel.tsx
+    │   ├── forgot-password.tsx
+    │   ├── reset-password.tsx
+    │   └── search.tsx       Search and filters
+    ├── components/          UI kit, navigation, themed primitives, auth/search
+    │                        patterns, price history, normalized product,
+    │                        matching, retailer ingestion and landed-cost
+    │                        form/result/history/insight panels
     ├── constants/theme.ts   colors, fonts, radii, spacing
     ├── context/AppContext.tsx
     ├── hooks/               color scheme, theme, responsive
@@ -68,13 +78,16 @@ frontend/
 
 ## Screens
 
-| Tab | File | Functionality |
+| Destination | File | Functionality |
 | --- | --- | --- |
-| Discover | `src/app/index.tsx` | Product/offer browsing, text search, wishlist toggles, shopping-session creation, demo-market seeding |
-| Catalogue | `src/app/catalog.tsx` | Product, retailer, listing and price-history management, wishlist, filtered lists; expanding a product shows its normalized attributes, identifiers, paginated retailer offers and a product-matching panel; expanding a retailer opens retailer search and curator ingestion; offers open a landed-cost form and the Estimates segment shows persisted history with detail |
-| Sessions | `src/app/sessions.tsx` | Shopping-session CRUD/status, search-result and agent-run detail and creation |
-| Wishlist | `src/app/wishlist.tsx` | Saved products, add/remove |
-| Account | `src/app/account.tsx` | Login/register, profile update, shipping-profile CRUD/default, API base URL and health check |
+| Home | `src/app/index.tsx` | Hero/search, featured deals, brand browsing, wishlist toggles, shopping-session entry points and demo-market seeding |
+| Explore Deals | `src/app/catalog.tsx` | Product, retailer, listing and price-history management; Deals, Offers and My Estimates segments; normalized attributes, offers, matching, retailer search/ingestion, landed-cost forms/history and the owner-only landed-cost insight panel |
+| Ask AI | `src/app/sessions.tsx` | Shopping-session CRUD/status, search-result and agent-run detail and creation |
+| My List | `src/app/wishlist.tsx` | Saved products, add/remove |
+| Profile | `src/app/account.tsx` | Sign in/register, profile update, shipping-profile CRUD/default, API base URL and health check |
+
+Additional routes: `welcome-carousel`, `sign-in`, `sign-up`, `login`,
+`forgot-password`, `reset-password` and `search`.
 
 The app renders normalized attributes and offers, runs product matching between two persisted products, exposes retailer search plus curator-only ingestion, and creates/opens landed-cost estimates. Without a registered retailer adapter, search and ingestion report the backend's unavailable-adapter error instead of returning simulated results. Landed-cost results are shown as complete, partial or unavailable exactly as the backend reports them.
 
@@ -90,8 +103,9 @@ which is a known weakness.
 
 ## Navigation and state
 
-- Expo Router file-based tabs; `app-tabs.tsx` for native and
-  `app-tabs.web.tsx` for web (responsive sidebar on desktop).
+- Expo Router file-based routes: five primary destinations plus onboarding and
+  auth screens; `app-tabs.tsx` for native and `app-tabs.web.tsx` for web
+  (responsive sidebar on desktop).
 - One React context (`AppContext`) holds API base URL, token, user, bootstrap
   and health state. Screens use local state and manual async loading; there is
   no React Query/Redux.
@@ -125,11 +139,16 @@ which is a known weakness.
   active user. Ingestion (`POST /retailers/{id}/ingest`) is rendered only for
   curators/admins, matching the backend `CuratorUser` dependency. The frontend
   never scrapes retailer sites or bypasses the ingestion service.
+- Price history stays currency-isolated: each observation keeps its own currency,
+  the UI groups by currency, and amounts are compared with exact integer decimal
+  arithmetic rather than JavaScript floats. The listing history endpoint supports
+  bounded pagination and `from`/`to` observation-time filters.
 - The retailer read API does not expose `adapter_slug`, so adapter availability
   is only known from the search/ingestion response. The UI shows the backend's
   422 unavailable-adapter error rather than guessing a retailer's status.
 - Landed-cost methods call `POST /landed-cost/estimates`,
-  `GET /landed-cost/estimates/{id}` and `GET /landed-cost/estimates?skip=&limit=`.
+  `GET /landed-cost/estimates/{id}`, `GET /landed-cost/estimates?skip=&limit=`
+  and `POST /landed-cost/insights`.
   All require a bearer token and history is owner-scoped. Monetary values stay
   decimal strings end to end; the UI formats them without parsing to `Number`.
 - Landed-cost forms send only factual amounts, currencies, import regime and
@@ -144,6 +163,7 @@ which is a known weakness.
 
 - Real retailer search results until a production adapter is registered in the backend registry.
 - A dedicated review screen for ingestion outcomes; results are shown inline in the Catalogue retailer card.
+- Price statistics, trend classification and deal evaluation (A4.3+); the current panel shows history only.
 - A complete Moroccan landed-cost total until verified customs rules and FX rates exist; the UI reports the backend's partial/unavailable result instead of inventing one.
 - Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting and landed-cost formatting only.
 - A web token strategy that resists XSS (for example HttpOnly cookies/BFF).

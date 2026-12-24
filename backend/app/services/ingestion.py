@@ -29,9 +29,9 @@ from app.domain.ingestion.fields import FieldStatus
 from app.domain.ingestion.fingerprint import content_fingerprint
 from app.domain.ingestion.urls import url_identity_key
 from app.domain.normalization.identifiers import Gtin, Mpn
+from app.domain.pricing import PriceSource
 from app.models import (
     IngestionAttempt,
-    PriceHistory,
     Product,
     ProductListing,
 )
@@ -42,6 +42,7 @@ from app.repositories.ingestion_attempt import (
 from app.repositories.listing_ingestion_decision import (
     ListingIngestionDecisionRepository,
 )
+from app.repositories.price_history import PriceHistoryRepository
 from app.repositories.product_candidate import ProductCandidateRepository
 from app.repositories.retailer_observation import (
     PayloadTooLargeError,
@@ -353,10 +354,16 @@ class IngestionService:
                 retailer_id,
                 extraction,
                 category=category,
+                observation_id=attempt.observation_id,
             )
 
             if listing is not None:
-                await self._apply_price(session, listing, extraction)
+                await self._apply_price(
+                    session,
+                    listing,
+                    extraction,
+                    attempt.observation_id,
+                )
 
             listing_id = listing.id if listing is not None else None
             product_id = product.id if product is not None else None
@@ -479,6 +486,7 @@ class IngestionService:
         extraction: RetailerExtraction,
         sku: str | None,
         url_key: str,
+        observation_id: UUID,
     ) -> ProductListing:
         price = extraction.price.value
         values = {
@@ -514,12 +522,8 @@ class IngestionService:
             return winner
 
         listing = await session.get(ProductListing, listing_id)
-        session.add(
-            PriceHistory(
-                listing_id=listing.id,
-                price=listing.price,
-                currency=listing.currency,
-            )
+        await self._record_price_observation(
+            session, listing, extraction, observation_id
         )
         return listing
 
@@ -557,6 +561,7 @@ class IngestionService:
         extraction: RetailerExtraction,
         *,
         category: str,
+        observation_id: UUID,
     ) -> tuple[
         ProductListing | None,
         Product | None,
@@ -676,6 +681,7 @@ class IngestionService:
                 extraction,
                 sku,
                 url_key,
+                observation_id,
             )
             if listing.product_id != candidate_product.id:
                 owner = await session.get(Product, listing.product_id)
@@ -770,12 +776,8 @@ class IngestionService:
             )
 
         listing = await session.get(ProductListing, listing_id)
-        session.add(
-            PriceHistory(
-                listing_id=listing.id,
-                price=listing.price,
-                currency=listing.currency,
-            )
+        await self._record_price_observation(
+            session, listing, extraction, observation_id
         )
         return (
             listing,
@@ -815,6 +817,7 @@ class IngestionService:
         session: AsyncSession,
         listing: ProductListing,
         extraction: RetailerExtraction,
+        observation_id: UUID,
     ) -> None:
         if _is_present(extraction.availability):
             listing.availability = extraction.availability.value
@@ -831,12 +834,32 @@ class IngestionService:
 
         listing.price = amount
         listing.currency = currency
-        session.add(
-            PriceHistory(
-                listing_id=listing.id,
-                price=amount,
-                currency=currency,
-            )
+        await self._record_price_observation(
+            session, listing, extraction, observation_id
+        )
+
+    async def _record_price_observation(
+        self,
+        session: AsyncSession,
+        listing: ProductListing,
+        extraction: RetailerExtraction,
+        observation_id: UUID,
+    ) -> None:
+        availability = (
+            extraction.availability.value
+            if _is_present(extraction.availability)
+            else listing.availability
+        )
+        await PriceHistoryRepository(session).create_observation(
+            listing,
+            price=listing.price,
+            currency=listing.currency,
+            observed_at=extraction.observed_at,
+            source_kind=PriceSource.RETAILER_INGESTION,
+            source_reference=str(observation_id),
+            retailer_observation_id=observation_id,
+            availability=availability,
+            condition=listing.condition,
         )
 
     async def _invalidate_listing_cache(

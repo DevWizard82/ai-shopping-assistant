@@ -379,7 +379,7 @@ async def test_listing_identity_race_uses_actual_owner(
     await db_session.commit()
 
     async def fake_create(
-        self, session, retailer_id, product, extraction, sku, url_key
+        self, session, retailer_id, product, extraction, sku, url_key, observation_id
     ):
         return concurrent_listing
 
@@ -414,7 +414,7 @@ async def test_listing_identity_race_with_unresolvable_owner_rolls_back(
     ghost_product_id = uuid4()
 
     async def fake_create(
-        self, session, retailer_id, product, extraction, sku, url_key
+        self, session, retailer_id, product, extraction, sku, url_key, observation_id
     ):
         return ProductListing(
             product_id=ghost_product_id,

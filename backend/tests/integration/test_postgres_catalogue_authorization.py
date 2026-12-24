@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
 
@@ -153,8 +154,12 @@ async def test_price_history_write_authorization(client, db_session, role, expec
     await db_session.flush()
     history = PriceHistory(
         listing_id=listing.id,
+        listing_reference=listing.id,
         price=Decimal("9.00"),
         currency="MAD",
+        observed_at=datetime.now(UTC),
+        source_kind="manual",
+        observation_key=str(uuid4()),
     )
     db_session.add(history)
     await db_session.commit()
