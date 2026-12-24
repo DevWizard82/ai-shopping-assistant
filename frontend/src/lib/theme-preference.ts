@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react';
-import { Appearance } from 'react-native';
+import { useEffect, useSyncExternalStore } from 'react';
+import { Appearance, Platform } from 'react-native';
 
 import { storage } from '@/lib/storage';
 
@@ -13,7 +13,7 @@ const GLOBAL_STORE_KEY = Symbol.for('aisa.themePreferenceStore.v1');
 interface ThemeStore {
   currentPreference: ThemePreference;
   listeners: Set<() => void>;
-  initialized: boolean;
+  hydrated: boolean;
 }
 
 function readStoredPreference(): ThemePreference {
@@ -34,10 +34,11 @@ function getStore(): ThemeStore {
   if (existing) {
     return existing;
   }
+  const isWeb = Platform.OS === 'web';
   const created: ThemeStore = {
-    currentPreference: readStoredPreference(),
+    currentPreference: isWeb ? 'light' : readStoredPreference(),
     listeners: new Set<() => void>(),
-    initialized: false,
+    hydrated: !isWeb,
   };
   g[GLOBAL_STORE_KEY] = created;
   return created;
@@ -65,9 +66,12 @@ function syncDocumentColorScheme(resolved: ResolvedColorScheme) {
   }
 }
 
-if (!store.initialized) {
-  store.initialized = true;
-  syncDocumentColorScheme(resolveThemePreference(store.currentPreference));
+function hydrateThemeStore() {
+  if (store.hydrated) return;
+  store.hydrated = true;
+  const saved = readStoredPreference();
+  store.currentPreference = saved;
+  notify();
 }
 
 function notify() {
@@ -93,10 +97,14 @@ export function getThemePreference(): ThemePreference {
 }
 
 export function getResolvedColorScheme(): ResolvedColorScheme {
+  if (!store.hydrated) {
+    return 'light';
+  }
   return resolveThemePreference(store.currentPreference);
 }
 
 export function setThemePreference(next: ThemePreference): void {
+  store.hydrated = true;
   if (store.currentPreference === next) {
     syncDocumentColorScheme(getResolvedColorScheme());
     return;
@@ -151,6 +159,10 @@ function subscribe(onStoreChange: () => void) {
 }
 
 export function useResolvedColorScheme(): ResolvedColorScheme {
+  useEffect(() => {
+    hydrateThemeStore();
+  }, []);
+
   return useSyncExternalStore(
     subscribe,
     getResolvedColorScheme,
@@ -165,10 +177,14 @@ export function useThemePreference(): {
   setPreference: (next: ThemePreference) => void;
   toggle: () => void;
 } {
+  useEffect(() => {
+    hydrateThemeStore();
+  }, []);
+
   const preference = useSyncExternalStore<ThemePreference>(
     subscribe,
     getThemePreference,
-    () => 'system',
+    () => 'light',
   );
   const resolved = useResolvedColorScheme();
 
