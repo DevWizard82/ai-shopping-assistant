@@ -981,7 +981,7 @@ export default function HomeScreen() {
                 style={styles.sectionLinkBtn}>
                 <Text
                   style={[styles.sectionLinkText, { color: theme.inkSecondary }]}>
-                  {listings.length || visibleNewIn.length}
+                 {visibleNewIn.length || 'All'}
                 </Text>
                 <ChevronRight
                   size={16}
