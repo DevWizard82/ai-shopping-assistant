@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
+from app.domain.pricing import PriceSource
 from app.models import PriceHistory
 from app.repositories import ListingRepository, PriceHistoryRepository
 
@@ -22,11 +24,28 @@ class PriceHistoryService:
 
         return history
 
-    async def get_listing_history(self, listing_id: UUID) -> list:
-        if await self.listings.get_by_id(listing_id) is None:
-            raise NotFoundError("Product listing not found")
-
-        return await self.repository.get_by_listing(listing_id)
+    async def get_listing_history(
+        self,
+        listing_id: UUID,
+        skip: int = 0,
+        limit: int = 50,
+        *,
+        from_at: datetime | None = None,
+        to_at: datetime | None = None,
+    ) -> list:
+        listing = await self.listings.get_by_id(listing_id)
+        rows = await self.repository.get_by_listing(
+            listing_id,
+            skip=skip,
+            limit=limit,
+            from_at=from_at,
+            to_at=to_at,
+        )
+        if listing is None and not rows:
+            retained = await self.repository.get_by_listing(listing_id, limit=1)
+            if not retained:
+                raise NotFoundError("Product listing not found")
+        return rows
 
     async def record_price(
         self,
@@ -35,16 +54,21 @@ class PriceHistoryService:
         currency: str,
     ) -> PriceHistory:
         try:
-            if await self.listings.get_by_id(listing_id) is None:
+            listing = await self.listings.get_by_id(listing_id)
+            if listing is None:
                 raise NotFoundError("Product listing not found")
 
             if price < 0:
                 raise ValueError("Price cannot be negative")
 
-            history = await self.repository.create(
-                listing_id,
-                price,
-                currency,
+            history = await self.repository.create_observation(
+                listing,
+                price=price,
+                currency=currency,
+                observed_at=datetime.now(UTC),
+                source_kind=PriceSource.MANUAL,
+                availability=listing.availability,
+                condition=listing.condition,
             )
             await self.session.commit()
             await self.session.refresh(history)

@@ -42,6 +42,11 @@ flowchart LR
     INGEST --> CATALOGUE
 ```
 
+When ingestion creates a listing or changes its price/currency, it also records a
+`PriceHistory` observation with the extraction's `observed_at`, the retailer
+observation id, source provenance and a stable observation key. Repeated
+processing of the same observation is deduplicated.
+
 - **`RetailerAdapter`** (`app/integrations/retailer/base.py`): `slug`,
   async `search(criteria, *, limit)` and async `fetch(hit)`. Adapters do I/O and
   source-specific parsing only.

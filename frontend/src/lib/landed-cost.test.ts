@@ -8,6 +8,7 @@ const {
   formatDecimalString,
   formatMoneyString,
   humanizeIdentifier,
+  landedCostInsightRequest,
   landedCostStatusLabel,
   landedCostStatusTone,
 } = require('./landed-cost.ts');
@@ -70,6 +71,14 @@ test('uses persisted listing snapshots instead of assuming the listing exists', 
 test('humanizes backend identifiers', () => {
   assert.equal(humanizeIdentifier('customs_duty'), 'Customs Duty');
   assert.equal(humanizeIdentifier('same_product'), 'Same Product');
+});
+
+test('builds an insight request with only the two server-resolved ids', () => {
+  assert.deepEqual(landedCostInsightRequest('estimate-1', 'listing-1'), {
+    estimate_id: 'estimate-1',
+    target_listing_id: 'listing-1',
+  });
+  assert.throws(() => landedCostInsightRequest('', 'listing-1'));
 });
 
 test('describes API errors by status', () => {
