@@ -1,31 +1,41 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  AlertTriangle,
   Calculator,
   Check,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
   Compass,
+  Heart,
+  KeyRound,
+  Lock,
   LogOut,
   MapPin,
+  Palette,
   Pencil,
-  RefreshCw,
+  Plus,
+  Search,
   Server,
   Shield,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Store,
   Trash2,
+  User,
   Users,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
   type GestureResponderEvent,
+  type ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   landedCostApi,
@@ -36,23 +46,26 @@ import {
   type ShippingProfileRead,
   type UserRead,
 } from '@/api';
+import {
+  AccountSheet,
+  MonogramAvatar,
+  ProfileAmbientBloom,
+  SettingsRow,
+  SettingsSection,
+} from '@/components/account/account-primitives';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import {
   Badge,
   Banner,
   Button,
-  Card,
   Divider,
-  EmptyState,
   Field,
   LoadingState,
   MonoText,
-  ScreenShell,
-  SectionTitle,
   SegmentedControl,
   useIsDesktopWeb,
 } from '@/components/ui/basic';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
+import { BottomTabInset, Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
@@ -61,6 +74,15 @@ import {
   type ThemePreference,
 } from '@/lib/theme-preference';
 import { runThemeTransition } from '@/lib/theme-transition';
+
+type ActiveSheet =
+  | null
+  | 'profile'
+  | 'delivery'
+  | 'security'
+  | 'server'
+  | 'directory'
+  | 'auth';
 
 type AuthMode = 'login' | 'register';
 
@@ -73,6 +95,8 @@ const MOROCCAN_CITIES = [
   { city: 'Agadir', postal: '80000' },
 ] as const;
 
+const PROFILE_MAX_WIDTH = 560;
+
 function getInitials(name?: string | null, email?: string | null): string {
   const source = (name || email || 'S').trim();
   const parts = source.split(/\s+/).filter(Boolean);
@@ -80,6 +104,16 @@ function getInitials(name?: string | null, email?: string | null): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return source.slice(0, 2).toUpperCase();
+}
+
+function formatMemberSince(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return `Member since ${date.toLocaleDateString('en-US', {
+    month: 'short',
+    year: 'numeric',
+  })}`;
 }
 
 export default function AccountScreen() {
@@ -92,6 +126,101 @@ export default function AccountScreen() {
     setPreference: setThemePreference,
     isDark,
   } = useThemePreference();
+
+  const {
+    apiBaseUrl,
+    setApiBaseUrl,
+    resetApiBaseUrl,
+    trustedOrigin,
+    health,
+    checkHealth,
+    isAuthenticated,
+    isAdmin,
+    canManageCatalogue,
+    user,
+    userId,
+    login,
+    register,
+    loginAsDemo,
+    logout,
+    refreshUser,
+    setUser,
+  } = useApp();
+
+  // Sheet navigation
+  const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
+
+  // Guest quick auth sheet state
+  const [authMode, setAuthMode] = useState<AuthMode>(
+    params.mode === 'register' ? 'register' : 'login',
+  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Activity counters
+  const [listCount, setListCount] = useState(0);
+  const [estimateCount, setEstimateCount] = useState(0);
+  const [briefCount, setBriefCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Profile edit
+  const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Delivery / shipping profiles
+  const [profiles, setProfiles] = useState<ShippingProfileRead[]>([]);
+  const [loadingProfiles, setLoadingProfiles] = useState(false);
+  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [city, setCity] = useState('');
+  const [countryCode, setCountryCode] = useState('MA');
+  const [postalCode, setPostalCode] = useState('');
+  const [preferredCurrency, setPreferredCurrency] = useState('MAD');
+  const [showAdvancedAddress, setShowAdvancedAddress] = useState(false);
+  const [savingShipping, setSavingShipping] = useState(false);
+
+  // Security / account deletion
+  const [deleteArmed, setDeleteArmed] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  // Admin tools
+  const [switchingRole, setSwitchingRole] = useState(false);
+  const [directoryUsers, setDirectoryUsers] = useState<UserRead[]>([]);
+  const [directoryQuery, setDirectoryQuery] = useState('');
+
+  // Server connection
+  const [urlInput, setUrlInput] = useState(apiBaseUrl);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
+
+  // Toast / banner feedback
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'danger';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (params.mode === 'register' || params.mode === 'login') {
+      setAuthMode(params.mode);
+      if (!isAuthenticated) {
+        setActiveSheet('auth');
+      }
+    }
+  }, [params.mode, isAuthenticated]);
+
+  useEffect(() => {
+    setUrlInput(apiBaseUrl);
+  }, [apiBaseUrl]);
+
+  useEffect(() => {
+    if (user) {
+      setEditFullName(user.full_name ?? '');
+      setEditEmail(user.email);
+    }
+  }, [user]);
 
   const handleThemePreferenceChange = (
     next: ThemePreference,
@@ -107,92 +236,6 @@ export default function AccountScreen() {
     runThemeTransition(() => setThemePreference(next), origin);
   };
 
-  const {
-    apiBaseUrl,
-    setApiBaseUrl,
-    resetApiBaseUrl,
-    trustedOrigin,
-    health,
-    checkHealth,
-    isAuthenticated,
-    isAdmin,
-    canManageCatalogue,
-    role,
-    user,
-    userId,
-    login,
-    register,
-    loginAsDemo,
-    logout,
-    setUser,
-  } = useApp();
-
-  // Auth form
-  const [authMode, setAuthMode] = useState<AuthMode>(
-    params.mode === 'register' ? 'register' : 'login',
-  );
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
-
-  // Consumer profile UI state
-  const [showEditProfile, setShowEditProfile] = useState(false);
-  const [showAddAddress, setShowAddAddress] = useState(false);
-  const [showAdvancedAddress, setShowAdvancedAddress] = useState(false);
-  const [showGuestServer, setShowGuestServer] = useState(false);
-  const [showAdminTools, setShowAdminTools] = useState(true);
-
-  // Quick shopper counters
-  const [listCount, setListCount] = useState(0);
-  const [estimateCount, setEstimateCount] = useState(0);
-  const [briefCount, setBriefCount] = useState(0);
-
-  // Admin tools
-  const [switchingRole, setSwitchingRole] = useState(false);
-  const [directoryUsers, setDirectoryUsers] = useState<UserRead[]>([]);
-
-  // Profile edit
-  const [editFullName, setEditFullName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [savingProfile, setSavingProfile] = useState(false);
-
-  // Shipping profiles
-  const [profiles, setProfiles] = useState<ShippingProfileRead[]>([]);
-  const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [city, setCity] = useState('');
-  const [countryCode, setCountryCode] = useState('MA');
-  const [postalCode, setPostalCode] = useState('');
-  const [preferredCurrency, setPreferredCurrency] = useState('MAD');
-  const [savingShipping, setSavingShipping] = useState(false);
-
-  // API settings (Admin / Developer only)
-  const [urlInput, setUrlInput] = useState(apiBaseUrl);
-  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
-  const [urlError, setUrlError] = useState<string | null>(null);
-
-  const [feedback, setFeedback] = useState<{
-    tone: 'success' | 'danger';
-    message: string;
-  } | null>(null);
-
-  useEffect(() => {
-    if (params.mode === 'register' || params.mode === 'login') {
-      setAuthMode(params.mode);
-    }
-  }, [params.mode]);
-
-  useEffect(() => {
-    setUrlInput(apiBaseUrl);
-  }, [apiBaseUrl]);
-
-  useEffect(() => {
-    if (user) {
-      setEditFullName(user.full_name ?? '');
-      setEditEmail(user.email);
-    }
-  }, [user]);
-
   const loadAccountData = useCallback(async () => {
     if (!isAuthenticated) {
       setProfiles([]);
@@ -206,7 +249,9 @@ export default function AccountScreen() {
       const [shippingList, wl, ests, sess] = await Promise.all([
         shippingProfilesApi.list().catch(() => []),
         wishlistApi.list().catch(() => []),
-        landedCostApi.list(0, 50).catch(() => ({ items: [], total_returned: 0, skip: 0, limit: 50 })),
+        landedCostApi
+          .list(0, 50)
+          .catch(() => ({ items: [], total_returned: 0, skip: 0, limit: 50 })),
         sessionsApi.list(0, 50).catch(() => []),
       ]);
       setProfiles(shippingList);
@@ -247,8 +292,55 @@ export default function AccountScreen() {
     };
   }, [isAuthenticated, isAdmin, apiBaseUrl]);
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshUser(), loadAccountData(), checkHealth()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const defaultProfile =
     profiles.find((p) => p.is_default) ?? profiles[0] ?? null;
+
+  const memberSince = useMemo(
+    () => formatMemberSince(user?.created_at),
+    [user?.created_at],
+  );
+
+  const filteredDirectory = useMemo(() => {
+    const q = directoryQuery.trim().toLowerCase();
+    if (!q) return directoryUsers;
+    return directoryUsers.filter(
+      (acct) =>
+        (acct.full_name ?? '').toLowerCase().includes(q) ||
+        acct.email.toLowerCase().includes(q) ||
+        acct.role.toLowerCase().includes(q),
+    );
+  }, [directoryUsers, directoryQuery]);
+
+  const resetAddressForm = () => {
+    setEditingProfileId(null);
+    setCity('');
+    setPostalCode('');
+    setCountryCode('MA');
+    setPreferredCurrency('MAD');
+    setShowAdvancedAddress(false);
+    setShowAddressForm(false);
+  };
+
+  const openEditAddress = (profile: ShippingProfileRead) => {
+    setEditingProfileId(profile.id);
+    setCity(profile.city);
+    setPostalCode(profile.postal_code ?? '');
+    setCountryCode(profile.country_code || 'MA');
+    setPreferredCurrency(profile.preferred_currency || 'MAD');
+    setShowAdvancedAddress(
+      profile.country_code !== 'MA' || profile.preferred_currency !== 'MAD',
+    );
+    setShowAddressForm(true);
+  };
 
   const handleAuthSubmit = async () => {
     if (!email.trim() || !password) {
@@ -270,14 +362,15 @@ export default function AccountScreen() {
     try {
       if (authMode === 'login') {
         await login(email, password);
+        setActiveSheet(null);
         setFeedback({ tone: 'success', message: 'Welcome back.' });
       } else {
         await register(email, password, fullName);
+        setActiveSheet(null);
         setFeedback({
           tone: 'success',
           message: 'Account created. Welcome to ShopAI.',
         });
-        router.replace('/');
       }
       setPassword('');
     } catch (err) {
@@ -300,8 +393,8 @@ export default function AccountScreen() {
         full_name: editFullName.trim() || null,
       });
       setUser(updated);
-      setShowEditProfile(false);
-      setFeedback({ tone: 'success', message: 'Profile updated.' });
+      setActiveSheet(null);
+      setFeedback({ tone: 'success', message: 'Personal details updated.' });
     } catch (err) {
       setFeedback({
         tone: 'danger',
@@ -312,7 +405,7 @@ export default function AccountScreen() {
     }
   };
 
-  const handleCreateShipping = async (
+  const handleSaveShipping = async (
     override?: { city: string; postal: string },
   ) => {
     const nextCity = (override?.city ?? city).trim();
@@ -327,20 +420,31 @@ export default function AccountScreen() {
     setSavingShipping(true);
     setFeedback(null);
     try {
-      await shippingProfilesApi.create({
-        country_code: (countryCode.trim() || 'MA').toUpperCase(),
-        city: nextCity,
-        postal_code: nextPostal || null,
-        preferred_currency: (preferredCurrency.trim() || 'MAD').toUpperCase(),
-        is_default: profiles.length === 0,
-      });
-      setCity('');
-      setPostalCode('');
-      setShowAddAddress(false);
-      setFeedback({
-        tone: 'success',
-        message: `${nextCity} added to your delivery destinations.`,
-      });
+      if (editingProfileId && !override) {
+        await shippingProfilesApi.update(editingProfileId, {
+          country_code: (countryCode.trim() || 'MA').toUpperCase(),
+          city: nextCity,
+          postal_code: nextPostal || null,
+          preferred_currency: (preferredCurrency.trim() || 'MAD').toUpperCase(),
+        });
+        setFeedback({
+          tone: 'success',
+          message: `${nextCity} delivery details updated.`,
+        });
+      } else {
+        await shippingProfilesApi.create({
+          country_code: (countryCode.trim() || 'MA').toUpperCase(),
+          city: nextCity,
+          postal_code: nextPostal || null,
+          preferred_currency: (preferredCurrency.trim() || 'MAD').toUpperCase(),
+          is_default: profiles.length === 0,
+        });
+        setFeedback({
+          tone: 'success',
+          message: `${nextCity} added to your delivery destinations.`,
+        });
+      }
+      resetAddressForm();
       await loadAccountData();
     } catch (err) {
       setFeedback({
@@ -379,6 +483,9 @@ export default function AccountScreen() {
     setFeedback(null);
     try {
       await shippingProfilesApi.remove(profileId);
+      if (editingProfileId === profileId) {
+        resetAddressForm();
+      }
       setFeedback({ tone: 'success', message: 'Delivery address removed.' });
       await loadAccountData();
     } catch (err) {
@@ -392,9 +499,33 @@ export default function AccountScreen() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (!userId) return;
+    if (!deleteArmed) {
+      setDeleteArmed(true);
+      return;
+    }
+    setDeletingAccount(true);
+    setFeedback(null);
+    try {
+      await usersApi.remove(userId);
+      setDeleteArmed(false);
+      setActiveSheet(null);
+      await logout();
+      router.replace('/sign-in');
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        message:
+          err instanceof Error ? err.message : 'Could not delete account',
+      });
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleSaveApiUrl = async () => {
     setUrlError(null);
-
     let normalized: string;
     try {
       normalized = normalizeApiBaseUrl(urlInput);
@@ -414,6 +545,7 @@ export default function AccountScreen() {
     setPendingUrl(null);
     setUrlInput(normalized);
     await checkHealth(normalized);
+    setFeedback({ tone: 'success', message: 'Server connection updated.' });
   };
 
   const handleSwitchRoleView = async (targetRole: 'user' | 'admin') => {
@@ -445,212 +577,747 @@ export default function AccountScreen() {
     });
   };
 
-  const renderServerControls = () => (
-    <View style={styles.serverStack}>
-      <View style={styles.rowBetween}>
-        <Text style={[styles.subSectionTitle, { color: theme.ink }]}>
-          Backend connection
-        </Text>
-        <Badge
-          dot
-          label={
-            health.status === 'online'
-              ? 'Online'
-              : health.status === 'offline'
-                ? 'Offline'
-                : 'Checking'
-          }
-          tone={
-            health.status === 'online'
-              ? 'success'
-              : health.status === 'offline'
-                ? 'danger'
-                : 'warning'
-          }
-        />
-      </View>
-      <Field
-        label="API base URL"
-        value={urlInput}
-        onChangeText={setUrlInput}
-        placeholder="http://localhost:8000/api/v1"
-        autoCapitalize="none"
-        autoCorrect={false}
-        leadingIcon={
-          <Server size={15} color={theme.inkTertiary} strokeWidth={1.6} />
-        }
-        helper="For Expo Go on a phone, use your computer's local Wi-Fi IP."
-      />
-      {urlError ? (
-        <Text style={[styles.metaCopy, { color: theme.crimson }]}>
-          {urlError}
-        </Text>
-      ) : null}
-      {trustedOrigin === null ? (
-        <Banner
-          tone="warning"
-          message={`Origin not trusted yet: ${apiOrigin(apiBaseUrl)}. Press Save & Ping to trust it.`}
-        />
-      ) : null}
-      {pendingUrl ? (
-        <Banner
-          tone="warning"
-          message={`Switch from ${apiOrigin(apiBaseUrl)} to ${apiOrigin(pendingUrl)}? You will be signed out. Press Trust & switch to continue.`}
-        />
-      ) : null}
-      {health.data ? (
-        <Text style={[styles.metaCopy, { color: theme.emerald }]}>
-          {health.data.service}
-        </Text>
-      ) : health.error ? (
-        <Text style={[styles.metaCopy, { color: theme.crimson }]}>
-          {health.error}
-        </Text>
-      ) : null}
-      <View style={styles.actionRow}>
-        <Button
-          label={pendingUrl ? 'Trust & switch' : 'Save & Ping'}
-          size="sm"
-          onPress={() => void handleSaveApiUrl()}
-        />
-        {pendingUrl ? (
-          <Button
-            label="Cancel"
-            variant="ghost"
-            size="sm"
-            onPress={() => setPendingUrl(null)}
-          />
-        ) : null}
-        <Button
-          label="Reset Default"
-          variant="ghost"
-          size="sm"
-          onPress={() => {
-            void resetApiBaseUrl().then(() =>
-              checkHealth('http://localhost:8000/api/v1'),
-            );
-          }}
-        />
-      </View>
-    </View>
-  );
+  const deliverySummaryValue = defaultProfile
+    ? `${defaultProfile.city} · ${defaultProfile.preferred_currency}`
+    : 'Set city';
+
+  const appearanceLabel =
+    themePreference === 'system'
+      ? `System (${isDark ? 'Dark' : 'Light'})`
+      : themePreference === 'dark'
+        ? 'Dark'
+        : 'Light';
 
   return (
-    <ScreenShell
-      title={isAuthenticated ? 'Profile' : 'Welcome'}
-      subtitle={
-        isAuthenticated
-          ? 'Your preferences, Moroccan delivery city, and saved shopping activity'
-          : 'Sign in to sync your shopping list, AI briefs, and MAD estimates'
-      }>
-      {feedback ? (
-        <Banner
-          tone={feedback.tone}
-          message={feedback.message}
-          onDismiss={() => setFeedback(null)}
-        />
-      ) : null}
-
-      <View style={isDesktop ? styles.desktopCols : styles.stackedCols}>
-        {/* Primary Column */}
-        <View style={isDesktop ? styles.primaryCol : styles.fullCol}>
-          {!isAuthenticated ? (
-            <Card variant="elevated" padding="lg">
-              <SectionTitle
-                title={authMode === 'login' ? 'Sign in' : 'Create your account'}
-                subtitle="Keep your shopping list, delivery city, and landed-cost quotes in sync"
-                right={
-                  <ShieldCheck
-                    size={18}
-                    color={theme.primary}
-                    strokeWidth={1.8}
-                  />
-                }
-              />
-              <SegmentedControl
-                value={authMode}
-                onChange={setAuthMode}
-                options={[
-                  { value: 'login', label: 'Sign in' },
-                  { value: 'register', label: 'Create account' },
-                ]}
-              />
-              {authMode === 'register' ? (
-                <Field
-                  label="Full name"
-                  value={fullName}
-                  onChangeText={setFullName}
-                  placeholder="Salma Benali"
-                />
-              ) : null}
-              <Field
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                placeholder="you@example.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              <Field
-                label="Password"
-                value={password}
-                onChangeText={setPassword}
-                placeholder={
-                  authMode === 'register'
-                    ? 'At least 8 characters'
-                    : 'Enter your password'
-                }
-                secureTextEntry
-                onSubmitEditing={() => void handleAuthSubmit()}
-              />
-              <Button
-                label={authMode === 'login' ? 'Sign in' : 'Create account'}
-                size="lg"
-                loading={authBusy}
-                onPress={() => void handleAuthSubmit()}
-              />
-              {authMode === 'login' ? (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.canvas }]}>
+      <ScrollView
+        style={[styles.scroll, { backgroundColor: theme.canvas }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          Platform.OS === 'web' && !isDesktop && styles.mobileWebPad,
+          isDesktop && styles.desktopWebPad,
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={theme.ink}
+          />
+        }>
+        <View style={[styles.column, { maxWidth: PROFILE_MAX_WIDTH }]}>
+          {/* Minimal Mobile Top Bar */}
+          <View style={styles.topBar}>
+            <Text style={[styles.topBarTitle, { color: theme.ink }]}>
+              Profile
+            </Text>
+            <View style={styles.topBarActions}>
+              {isAuthenticated ? (
                 <Pressable
-                  onPress={() => router.push('/forgot-password')}
-                  style={styles.forgotLink}>
-                  <Text style={[styles.forgotText, { color: theme.primary }]}>
-                    Forgot your password?
+                  onPress={() => setActiveSheet('profile')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit profile"
+                  style={({ pressed }) => [
+                    styles.editPillBtn,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}>
+                  <Pencil size={13} color={theme.ink} strokeWidth={2} />
+                  <Text style={[styles.editPillText, { color: theme.ink }]}>
+                    Edit
                   </Text>
                 </Pressable>
               ) : null}
-            </Card>
-          ) : (
+              <AnimatedThemeToggler size={40} iconSize={18} strokeWidth={1.85} />
+            </View>
+          </View>
+
+          {feedback ? (
+            <Banner
+              tone={feedback.tone}
+              message={feedback.message}
+              onDismiss={() => setFeedback(null)}
+            />
+          ) : null}
+
+          {!isAuthenticated ? (
+            /* ─── Signed-out Mobile Guest Profile ─── */
             <>
-              {/* Consumer Profile Hero Card */}
-              <Card variant="elevated" padding="lg">
-                <View style={styles.heroRow}>
+              <View style={styles.heroWrap}>
+                <ProfileAmbientBloom size={300} />
+                <View
+                  style={[
+                    styles.guestAvatarRing,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
+                  ]}>
                   <View
                     style={[
-                      styles.avatarCircle,
-                      {
-                        backgroundColor: theme.surfaceSubtle,
-                        borderColor: theme.borderStrong,
-                      },
+                      styles.guestAvatarCore,
+                      { backgroundColor: theme.surfaceSubtle },
                     ]}>
-                    <Text
-                      style={[styles.avatarText, { color: theme.primary }]}>
-                      {getInitials(user?.full_name, user?.email)}
-                    </Text>
+                    <User size={34} color={theme.primary} strokeWidth={1.7} />
                   </View>
-                  <View style={styles.heroInfo}>
-                    <View style={styles.heroNameRow}>
-                      <Text style={[styles.heroName, { color: theme.ink }]}>
-                        {user?.full_name || 'ShopAI Member'}
+                </View>
+
+                <Text style={[styles.heroName, { color: theme.ink }]}>
+                  Your ShopAI profile
+                </Text>
+                <Text
+                  style={[styles.guestSubtitle, { color: theme.inkSecondary }]}>
+                  Sync your saved list, Moroccan delivery city, and landed-cost
+                  MAD quotes across devices.
+                </Text>
+
+                <View style={styles.guestCtaStack}>
+                  <Button
+                    label="Sign in"
+                    size="lg"
+                    onPress={() => router.push('/sign-in')}
+                    style={styles.fullWidthBtn}
+                  />
+                  <Button
+                    label="Create account"
+                    variant="secondary"
+                    size="lg"
+                    onPress={() => router.push('/sign-up')}
+                    style={styles.fullWidthBtn}
+                  />
+                  <Pressable
+                    onPress={() => void handleSwitchRoleView('user')}
+                    disabled={switchingRole}
+                    style={({ pressed }) => [
+                      styles.demoLinkBtn,
+                      { opacity: pressed || switchingRole ? 0.6 : 1 },
+                    ]}>
+                    <Sparkles
+                      size={14}
+                      color={theme.primary}
+                      strokeWidth={1.9}
+                    />
+                    <Text
+                      style={[styles.demoLinkText, { color: theme.primary }]}>
+                      {switchingRole
+                        ? 'Opening demo shopper...'
+                        : 'Try demo shopper account'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <SettingsSection title="Preferences">
+                <View style={styles.appearanceBlock}>
+                  <View style={styles.appearanceTopRow}>
+                    <View
+                      style={[
+                        styles.inlineIconBox,
+                        { backgroundColor: theme.surfaceSubtle },
+                      ]}>
+                      <Palette
+                        size={17}
+                        color={theme.primary}
+                        strokeWidth={1.9}
+                      />
+                    </View>
+                    <View style={styles.appearanceTextWrap}>
+                      <Text
+                        style={[styles.appearanceTitle, { color: theme.ink }]}>
+                        Appearance
                       </Text>
-                      {canManageCatalogue ? (
+                      <Text
+                        style={[
+                          styles.appearanceSub,
+                          { color: theme.inkSecondary },
+                        ]}>
+                        {appearanceLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  <SegmentedControl<ThemePreference>
+                    value={themePreference}
+                    onChange={handleThemePreferenceChange}
+                    options={[
+                      { value: 'light', label: 'Light' },
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'system', label: 'System' },
+                    ]}
+                  />
+                </View>
+                <View
+                  style={[
+                    styles.insetDivider,
+                    { backgroundColor: theme.borderLight },
+                  ]}
+                />
+                <SettingsRow
+                  icon={
+                    <Compass
+                      size={17}
+                      color={theme.primary}
+                      strokeWidth={1.9}
+                    />
+                  }
+                  title="App guide"
+                  subtitle="Replay the introduction to ShopAI"
+                  onPress={() => router.push('/welcome-carousel')}
+                />
+                <SettingsRow
+                  icon={
+                    <Server
+                      size={17}
+                      color={theme.primary}
+                      strokeWidth={1.9}
+                    />
+                  }
+                  title="Server connection"
+                  trailing={
+                    <Badge
+                      dot
+                      label={
+                        health.status === 'online'
+                          ? 'Online'
+                          : health.status === 'offline'
+                            ? 'Offline'
+                            : 'Checking'
+                      }
+                      tone={
+                        health.status === 'online'
+                          ? 'success'
+                          : health.status === 'offline'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                    />
+                  }
+                  isLast
+                  onPress={() => setActiveSheet('server')}
+                />
+              </SettingsSection>
+            </>
+          ) : (
+            /* ─── Authenticated Aesthetic Mobile Profile ─── */
+            <>
+              {/* Centered Identity Hero */}
+              <View style={styles.heroWrap}>
+                <ProfileAmbientBloom size={320} />
+
+                <MonogramAvatar
+                  initials={getInitials(user?.full_name, user?.email)}
+                  size={86}
+                  onEditPress={() => setActiveSheet('profile')}
+                />
+
+                <View style={styles.heroTextStack}>
+                  <Text style={[styles.heroName, { color: theme.ink }]}>
+                    {user?.full_name || 'ShopAI Member'}
+                  </Text>
+                  <Text
+                    style={[styles.heroEmail, { color: theme.inkSecondary }]}>
+                    {user?.email ?? ''}
+                  </Text>
+                </View>
+
+                <View style={styles.heroMetaRow}>
+                  {canManageCatalogue ? (
+                    <Badge
+                      label={isAdmin ? 'Admin' : 'Curator'}
+                      tone="accent"
+                      icon={
+                        <Shield
+                          size={11}
+                          color={theme.primary}
+                          strokeWidth={2.1}
+                        />
+                      }
+                    />
+                  ) : null}
+                  <Pressable
+                    onPress={() => setActiveSheet('delivery')}
+                    style={({ pressed }) => ({
+                      opacity: pressed ? 0.78 : 1,
+                    })}>
+                    <Badge
+                      label={
+                        defaultProfile
+                          ? `${defaultProfile.city} · ${defaultProfile.preferred_currency}`
+                          : 'Set delivery city'
+                      }
+                      icon={
+                        <MapPin
+                          size={11}
+                          color={theme.primary}
+                          strokeWidth={2}
+                        />
+                      }
+                    />
+                  </Pressable>
+                </View>
+
+                {memberSince ? (
+                  <Text
+                    style={[
+                      styles.memberSince,
+                      { color: theme.inkTertiary },
+                    ]}>
+                    {memberSince}
+                  </Text>
+                ) : null}
+              </View>
+
+              {/* Floating 3-up Activity Bento Strip */}
+              <View
+                style={[
+                  styles.activityStrip,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: isDark ? theme.border : theme.borderLight,
+                    ...Platform.select({
+                      web: {
+                        boxShadow: isDark
+                          ? '0 4px 20px rgba(0, 0, 0, 0.22)'
+                          : '0 8px 28px rgba(42, 24, 94, 0.065)',
+                      } as ViewStyle,
+                      default: {
+                        shadowColor: '#2A185E',
+                        shadowOpacity: isDark ? 0.2 : 0.07,
+                        shadowRadius: 16,
+                        shadowOffset: { width: 0, height: 6 },
+                        elevation: 2,
+                      },
+                    }),
+                  },
+                ]}>
+                <Pressable
+                  onPress={() => router.push('/wishlist')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.activityCell,
+                    {
+                      backgroundColor: pressed
+                        ? theme.surfaceWarm
+                        : 'transparent',
+                    },
+                  ]}>
+                  <View
+                    style={[
+                      styles.activityIconPip,
+                      { backgroundColor: theme.surfaceSubtle },
+                    ]}>
+                    <Heart size={14} color={theme.primary} strokeWidth={2} />
+                  </View>
+                  <Text style={[styles.activityNumber, { color: theme.ink }]}>
+                    {listCount}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.activityLabel,
+                      { color: theme.inkSecondary },
+                    ]}>
+                    My List
+                  </Text>
+                </Pressable>
+
+                <View
+                  style={[
+                    styles.activityDivider,
+                    { backgroundColor: theme.borderLight },
+                  ]}
+                />
+
+                <Pressable
+                  onPress={() => router.push('/catalog?tab=estimates')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.activityCell,
+                    {
+                      backgroundColor: pressed
+                        ? theme.surfaceWarm
+                        : 'transparent',
+                    },
+                  ]}>
+                  <View
+                    style={[
+                      styles.activityIconPip,
+                      { backgroundColor: theme.surfaceSubtle },
+                    ]}>
+                    <Calculator
+                      size={14}
+                      color={theme.primary}
+                      strokeWidth={2}
+                    />
+                  </View>
+                  <Text style={[styles.activityNumber, { color: theme.ink }]}>
+                    {estimateCount}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.activityLabel,
+                      { color: theme.inkSecondary },
+                    ]}>
+                    MAD Quotes
+                  </Text>
+                </Pressable>
+
+                <View
+                  style={[
+                    styles.activityDivider,
+                    { backgroundColor: theme.borderLight },
+                  ]}
+                />
+
+                <Pressable
+                  onPress={() => router.push('/sessions')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.activityCell,
+                    {
+                      backgroundColor: pressed
+                        ? theme.surfaceWarm
+                        : 'transparent',
+                    },
+                  ]}>
+                  <View
+                    style={[
+                      styles.activityIconPip,
+                      { backgroundColor: theme.surfaceSubtle },
+                    ]}>
+                    <Sparkles
+                      size={14}
+                      color={theme.primary}
+                      strokeWidth={2}
+                    />
+                  </View>
+                  <Text style={[styles.activityNumber, { color: theme.ink }]}>
+                    {briefCount}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.activityLabel,
+                      { color: theme.inkSecondary },
+                    ]}>
+                    AI Briefs
+                  </Text>
+                </Pressable>
+              </View>
+
+              {/* One-tap City Quick Picker when user has no saved delivery city yet */}
+              {!loadingProfiles && profiles.length === 0 ? (
+                <SettingsSection
+                  title="Choose your city in Morocco"
+                  footer="Sets your default destination for shipping and MAD landed-cost quotes.">
+                  <View style={styles.quickCityWrap}>
+                    {MOROCCAN_CITIES.map((preset) => (
+                      <Pressable
+                        key={preset.city}
+                        disabled={savingShipping}
+                        onPress={() => void handleSaveShipping(preset)}
+                        style={({ pressed }) => [
+                          styles.cityChip,
+                          {
+                            backgroundColor: theme.surfaceSubtle,
+                            borderColor: theme.border,
+                            opacity: pressed || savingShipping ? 0.7 : 1,
+                          },
+                        ]}>
+                        <MapPin
+                          size={12}
+                          color={theme.primary}
+                          strokeWidth={2}
+                        />
+                        <Text
+                          style={[
+                            styles.cityChipText,
+                            { color: theme.inkBody },
+                          ]}>
+                          {preset.city}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </SettingsSection>
+              ) : null}
+
+              {/* Grouped Account Section */}
+              <SettingsSection title="Account">
+                <SettingsRow
+                  icon={<User size={17} color={theme.primary} strokeWidth={1.9} />}
+                  title="Personal details"
+                  subtitle="Name and email address"
+                  value={user?.full_name || 'Add name'}
+                  onPress={() => setActiveSheet('profile')}
+                />
+                <SettingsRow
+                  icon={
+                    <MapPin size={17} color={theme.primary} strokeWidth={1.9} />
+                  }
+                  title="Delivery & currency"
+                  subtitle={
+                    profiles.length > 1
+                      ? `${profiles.length} saved destinations`
+                      : 'Shipping city for MAD quotes'
+                  }
+                  value={deliverySummaryValue}
+                  onPress={() => setActiveSheet('delivery')}
+                />
+                <SettingsRow
+                  icon={<Lock size={17} color={theme.primary} strokeWidth={1.9} />}
+                  title="Security & account"
+                  subtitle="Password reset and account status"
+                  value="Active"
+                  isLast
+                  onPress={() => {
+                    setDeleteArmed(false);
+                    setActiveSheet('security');
+                  }}
+                />
+              </SettingsSection>
+
+              {/* Grouped Preferences Section */}
+              <SettingsSection title="Preferences">
+                <View style={styles.appearanceBlock}>
+                  <View style={styles.appearanceTopRow}>
+                    <View
+                      style={[
+                        styles.inlineIconBox,
+                        { backgroundColor: theme.surfaceSubtle },
+                      ]}>
+                      <Palette
+                        size={17}
+                        color={theme.primary}
+                        strokeWidth={1.9}
+                      />
+                    </View>
+                    <View style={styles.appearanceTextWrap}>
+                      <Text
+                        style={[styles.appearanceTitle, { color: theme.ink }]}>
+                        Appearance
+                      </Text>
+                      <Text
+                        style={[
+                          styles.appearanceSub,
+                          { color: theme.inkSecondary },
+                        ]}>
+                        {appearanceLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  <SegmentedControl<ThemePreference>
+                    value={themePreference}
+                    onChange={handleThemePreferenceChange}
+                    options={[
+                      { value: 'light', label: 'Light' },
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'system', label: 'System' },
+                    ]}
+                  />
+                </View>
+                <View
+                  style={[
+                    styles.insetDivider,
+                    { backgroundColor: theme.borderLight },
+                  ]}
+                />
+                <SettingsRow
+                  icon={
+                    <Compass
+                      size={17}
+                      color={theme.primary}
+                      strokeWidth={1.9}
+                    />
+                  }
+                  title="App guide"
+                  subtitle="Replay the quick ShopAI walkthrough"
+                  isLast
+                  onPress={() => router.push('/welcome-carousel')}
+                />
+              </SettingsSection>
+
+              {/* Admin / Curator Studio — strictly hidden from regular shoppers */}
+              {canManageCatalogue ? (
+                <SettingsSection
+                  title={isAdmin ? 'Admin Studio' : 'Curator Studio'}>
+                  <SettingsRow
+                    icon={
+                      <Store
+                        size={17}
+                        color={theme.primary}
+                        strokeWidth={1.9}
+                      />
+                    }
+                    title="Manage catalogue"
+                    subtitle="Products, retailers, and ingestion"
+                    onPress={() => router.push('/catalog')}
+                  />
+                  <SettingsRow
+                    icon={
+                      <ShoppingBag
+                        size={17}
+                        color={theme.primary}
+                        strokeWidth={1.9}
+                      />
+                    }
+                    title="Preview shopper view"
+                    subtitle="Switch to the demo shopper account"
+                    value={switchingRole ? 'Switching...' : undefined}
+                    disabled={switchingRole}
+                    onPress={() => void handleSwitchRoleView('user')}
+                  />
+                  {isAdmin ? (
+                    <SettingsRow
+                      icon={
+                        <Users
+                          size={17}
+                          color={theme.primary}
+                          strokeWidth={1.9}
+                        />
+                      }
+                      title="Registered accounts"
+                      subtitle="View members and roles"
+                      value={String(directoryUsers.length)}
+                      onPress={() => setActiveSheet('directory')}
+                    />
+                  ) : null}
+                  <SettingsRow
+                    icon={
+                      <Server
+                        size={17}
+                        color={theme.primary}
+                        strokeWidth={1.9}
+                      />
+                    }
+                    title="Backend connection"
+                    subtitle={apiOrigin(apiBaseUrl)}
+                    trailing={
+                      <Badge
+                        dot
+                        label={
+                          health.status === 'online'
+                            ? 'Online'
+                            : health.status === 'offline'
+                              ? 'Offline'
+                              : 'Checking'
+                        }
+                        tone={
+                          health.status === 'online'
+                            ? 'success'
+                            : health.status === 'offline'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      />
+                    }
+                    isLast
+                    onPress={() => setActiveSheet('server')}
+                  />
+                </SettingsSection>
+              ) : null}
+
+              {/* Quiet Grouped Sign Out */}
+              <SettingsSection>
+                <SettingsRow
+                  icon={
+                    <LogOut
+                      size={17}
+                      color={theme.crimson}
+                      strokeWidth={1.9}
+                    />
+                  }
+                  title="Sign out"
+                  tone="danger"
+                  showChevron={false}
+                  isLast
+                  onPress={handleSignOut}
+                />
+              </SettingsSection>
+            </>
+          )}
+
+          {/* Minimal Mobile Colophon */}
+          <Text style={[styles.colophon, { color: theme.inkTertiary }]}>
+            ShopAI · Morocco · v0.1.0
+          </Text>
+        </View>
+      </ScrollView>
+
+      {/* ─── Sheet: Edit Personal Details ─── */}
+      <AccountSheet
+        visible={activeSheet === 'profile'}
+        title="Personal details"
+        subtitle="Update how your name and email appear across ShopAI"
+        onClose={() => setActiveSheet(null)}>
+        <Field
+          label="Full name"
+          value={editFullName}
+          onChangeText={setEditFullName}
+          placeholder="Salma Benali"
+        />
+        <Field
+          label="Email address"
+          value={editEmail}
+          onChangeText={setEditEmail}
+          placeholder="you@example.com"
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <View style={styles.sheetActions}>
+          <Button
+            label="Save changes"
+            size="lg"
+            loading={savingProfile}
+            onPress={() => void handleUpdateProfile()}
+            style={styles.fullWidthBtn}
+          />
+        </View>
+      </AccountSheet>
+
+      {/* ─── Sheet: Delivery & Currency ─── */}
+      <AccountSheet
+        visible={activeSheet === 'delivery'}
+        title="Delivery & currency"
+        subtitle="Choose your default city for local shipping and MAD landed-cost quotes"
+        onClose={() => {
+          resetAddressForm();
+          setActiveSheet(null);
+        }}>
+        {loadingProfiles && profiles.length === 0 ? (
+          <LoadingState label="Loading saved addresses..." />
+        ) : profiles.length > 0 ? (
+          <View style={styles.sheetList}>
+            {profiles.map((profile) => (
+              <View
+                key={profile.id}
+                style={[
+                  styles.addressCard,
+                  {
+                    backgroundColor: profile.is_default
+                      ? theme.surfaceWarm
+                      : theme.surfaceSubtle,
+                    borderColor: profile.is_default
+                      ? theme.primary
+                      : theme.border,
+                  },
+                ]}>
+                <View style={styles.addressTopRow}>
+                  <View style={styles.addressInfo}>
+                    <View style={styles.inlineRow}>
+                      <Text
+                        style={[styles.addressCity, { color: theme.ink }]}>
+                        {profile.city}
+                      </Text>
+                      {profile.is_default ? (
                         <Badge
-                          label={isAdmin ? 'Admin' : 'Curator'}
-                          tone="accent"
+                          label="Default"
+                          tone="success"
                           icon={
-                            <Shield
+                            <Check
                               size={11}
-                              color={theme.primary}
-                              strokeWidth={2}
+                              color={theme.emerald}
+                              strokeWidth={2.2}
                             />
                           }
                         />
@@ -658,928 +1325,745 @@ export default function AccountScreen() {
                     </View>
                     <Text
                       style={[
-                        styles.heroEmail,
-                        { color: theme.inkSecondary },
-                      ]}>
-                      {user?.email ?? ''}
-                    </Text>
-                    <View style={styles.tagRow}>
-                      <Badge
-                        label={
-                          defaultProfile
-                            ? `${defaultProfile.city} · ${defaultProfile.preferred_currency}`
-                            : 'Morocco · MAD'
-                        }
-                        icon={
-                          <MapPin
-                            size={11}
-                            color={theme.primary}
-                            strokeWidth={2}
-                          />
-                        }
-                      />
-                    </View>
-                  </View>
-                </View>
-
-                {/* Quick activity stats — tappable shortcuts */}
-                <View
-                  style={[
-                    styles.statsStrip,
-                    { backgroundColor: theme.surfaceSubtle },
-                  ]}>
-                  <Pressable
-                    onPress={() => router.push('/wishlist')}
-                    style={({ pressed }) => [
-                      styles.statCell,
-                      { opacity: pressed ? 0.75 : 1 },
-                    ]}>
-                    <Text style={[styles.statNumber, { color: theme.ink }]}>
-                      {listCount}
-                    </Text>
-                    <Text
-                      style={[styles.statLabel, { color: theme.inkSecondary }]}>
-                      My List
-                    </Text>
-                  </Pressable>
-
-                  <View
-                    style={[
-                      styles.statDivider,
-                      { backgroundColor: theme.border },
-                    ]}
-                  />
-
-                  <Pressable
-                    onPress={() => router.push('/catalog?tab=estimates')}
-                    style={({ pressed }) => [
-                      styles.statCell,
-                      { opacity: pressed ? 0.75 : 1 },
-                    ]}>
-                    <Text style={[styles.statNumber, { color: theme.ink }]}>
-                      {estimateCount}
-                    </Text>
-                    <Text
-                      style={[styles.statLabel, { color: theme.inkSecondary }]}>
-                      MAD Quotes
-                    </Text>
-                  </Pressable>
-
-                  <View
-                    style={[
-                      styles.statDivider,
-                      { backgroundColor: theme.border },
-                    ]}
-                  />
-
-                  <Pressable
-                    onPress={() => router.push('/sessions')}
-                    style={({ pressed }) => [
-                      styles.statCell,
-                      { opacity: pressed ? 0.75 : 1 },
-                    ]}>
-                    <Text style={[styles.statNumber, { color: theme.ink }]}>
-                      {briefCount}
-                    </Text>
-                    <Text
-                      style={[styles.statLabel, { color: theme.inkSecondary }]}>
-                      AI Requests
-                    </Text>
-                  </Pressable>
-                </View>
-              </Card>
-
-              {/* Delivery Destinations Card */}
-              <Card padding="md">
-                <SectionTitle
-                  title="Delivery in Morocco"
-                  subtitle="Used for local shipping and MAD landed-cost quotes"
-                  right={
-                    <Button
-                      label={showAddAddress ? 'Close' : 'Add city'}
-                      variant="secondary"
-                      size="sm"
-                      onPress={() => setShowAddAddress((v) => !v)}
-                    />
-                  }
-                />
-
-                {loadingProfiles && profiles.length === 0 ? (
-                  <LoadingState label="Loading saved addresses..." />
-                ) : profiles.length === 0 ? (
-                  <View style={styles.emptyAddressWrap}>
-                    <Text
-                      style={[
                         styles.metaCopy,
                         { color: theme.inkSecondary },
                       ]}>
-                      Tap your city to set a default delivery destination:
+                      {profile.country_code}
+                      {profile.postal_code ? ` · ${profile.postal_code}` : ''} ·{' '}
+                      {profile.preferred_currency}
                     </Text>
-                    <View style={styles.chipWrap}>
-                      {MOROCCAN_CITIES.map((preset) => (
-                        <Pressable
-                          key={preset.city}
-                          disabled={savingShipping}
-                          onPress={() => void handleCreateShipping(preset)}
-                          style={({ pressed }) => [
-                            styles.cityChip,
-                            {
-                              backgroundColor: theme.surfaceSubtle,
-                              borderColor: theme.border,
-                              opacity: pressed ? 0.8 : 1,
-                            },
-                          ]}>
-                          <MapPin
-                            size={12}
-                            color={theme.primary}
-                            strokeWidth={1.9}
-                          />
-                          <Text
-                            style={[
-                              styles.cityChipText,
-                              { color: theme.inkBody },
-                            ]}>
-                            {preset.city}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
                   </View>
-                ) : (
-                  <View style={styles.profileList}>
-                    {profiles.map((profile) => (
-                      <View
-                        key={profile.id}
-                        style={[
-                          styles.addressRow,
-                          {
-                            borderColor: profile.is_default
-                              ? theme.primary
-                              : theme.border,
-                            backgroundColor: profile.is_default
-                              ? theme.surfaceWarm
-                              : theme.surfaceSubtle,
-                          },
-                        ]}>
-                        <View style={styles.rowBetween}>
-                          <View style={styles.titleBlock}>
-                            <View style={styles.tagRow}>
-                              <Text
-                                style={[
-                                  styles.itemTitle,
-                                  { color: theme.ink },
-                                ]}>
-                                {profile.city}
-                              </Text>
-                              {profile.is_default ? (
-                                <Badge
-                                  label="Default"
-                                  tone="success"
-                                  icon={
-                                    <Check
-                                      size={11}
-                                      color={theme.emerald}
-                                      strokeWidth={2.2}
-                                    />
-                                  }
-                                />
-                              ) : null}
-                            </View>
-                            <Text
-                              style={[
-                                styles.metaCopy,
-                                { color: theme.inkSecondary },
-                              ]}>
-                              {profile.country_code}
-                              {profile.postal_code
-                                ? ` · ${profile.postal_code}`
-                                : ''}{' '}
-                              · {profile.preferred_currency}
-                            </Text>
-                          </View>
 
-                          <View style={styles.actionRow}>
-                            {!profile.is_default ? (
-                              <Button
-                                label="Set default"
-                                variant="secondary"
-                                size="sm"
-                                onPress={() =>
-                                  void handleSetDefaultShipping(profile.id)
-                                }
-                              />
-                            ) : null}
-                            <Pressable
-                              onPress={() =>
-                                void handleDeleteShipping(profile.id)
-                              }
-                              accessibilityLabel="Remove address"
-                              hitSlop={8}
-                              style={[
-                                styles.iconDangerBtn,
-                                { backgroundColor: theme.crimsonSoft },
-                              ]}>
-                              <Trash2
-                                size={14}
-                                color={theme.crimson}
-                                strokeWidth={1.9}
-                              />
-                            </Pressable>
-                          </View>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                {showAddAddress ? (
-                  <View
-                    style={[
-                      styles.addDrawer,
-                      {
-                        borderTopColor: theme.border,
-                      },
-                    ]}>
-                    <View style={styles.chipWrap}>
-                      {MOROCCAN_CITIES.map((preset) => (
-                        <Pressable
-                          key={preset.city}
-                          onPress={() => {
-                            setCity(preset.city);
-                            setPostalCode(preset.postal);
-                            setCountryCode('MA');
-                            setPreferredCurrency('MAD');
-                          }}
-                          style={[
-                            styles.cityChip,
-                            {
-                              backgroundColor:
-                                city === preset.city
-                                  ? theme.ctaBg
-                                  : theme.surfaceSubtle,
-                              borderColor:
-                                city === preset.city
-                                  ? theme.ctaBg
-                                  : theme.borderLight,
-                            },
-                          ]}>
-                          <Text
-                            style={[
-                              styles.cityChipText,
-                              {
-                                color:
-                                  city === preset.city
-                                    ? theme.ctaText
-                                    : theme.inkBody,
-                              },
-                            ]}>
-                            {preset.city}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-
-                    <View style={styles.twoCol}>
-                      <View style={styles.flexOne}>
-                        <Field
-                          label="City"
-                          value={city}
-                          onChangeText={setCity}
-                          placeholder="Casablanca"
-                        />
-                      </View>
-                      <View style={styles.flexOne}>
-                        <Field
-                          label="Postal code (optional)"
-                          value={postalCode}
-                          onChangeText={setPostalCode}
-                          placeholder="20000"
-                        />
-                      </View>
-                    </View>
-
+                  <View style={styles.addressBtns}>
                     <Pressable
-                      onPress={() => setShowAdvancedAddress((v) => !v)}
-                      style={styles.inlineToggle}>
-                      <Text
-                        style={[
-                          styles.metaCopy,
-                          { color: theme.primary, fontWeight: '600' },
-                        ]}>
-                        {showAdvancedAddress
-                          ? 'Hide country & currency'
-                          : 'Change country or currency (default: MA · MAD)'}
-                      </Text>
-                    </Pressable>
-
-                    {showAdvancedAddress ? (
-                      <View style={styles.twoCol}>
-                        <View style={styles.flexOne}>
-                          <Field
-                            label="Country code"
-                            value={countryCode}
-                            onChangeText={setCountryCode}
-                            placeholder="MA"
-                            maxLength={2}
-                            autoCapitalize="characters"
-                          />
-                        </View>
-                        <View style={styles.flexOne}>
-                          <Field
-                            label="Currency"
-                            value={preferredCurrency}
-                            onChangeText={setPreferredCurrency}
-                            placeholder="MAD"
-                            maxLength={3}
-                            autoCapitalize="characters"
-                          />
-                        </View>
-                      </View>
-                    ) : null}
-
-                    <View style={styles.endRow}>
-                      <Button
-                        label="Save destination"
-                        loading={savingShipping}
-                        onPress={() => void handleCreateShipping()}
-                      />
-                    </View>
-                  </View>
-                ) : null}
-              </Card>
-
-              {/* Grouped Settings Rows */}
-              <Card padding="md">
-                <SectionTitle title="Account & preferences" />
-
-                <View style={styles.settingsGroup}>
-                  <Pressable
-                    onPress={() => setShowEditProfile((v) => !v)}
-                    style={({ pressed }) => [
-                      styles.settingRow,
-                      {
-                        backgroundColor: theme.surfaceSubtle,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}>
-                    <View
-                      style={[
-                        styles.settingIconBox,
-                        { backgroundColor: theme.surface },
-                      ]}>
-                      <Pencil
-                        size={15}
-                        color={theme.primary}
-                        strokeWidth={1.9}
-                      />
-                    </View>
-                    <View style={styles.settingTextCol}>
-                      <Text
-                        style={[styles.settingTitle, { color: theme.ink }]}>
-                        Personal information
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metaCopy,
-                          { color: theme.inkSecondary },
-                        ]}>
-                        Update your display name or email
-                      </Text>
-                    </View>
-                    {showEditProfile ? (
-                      <ChevronUp
-                        size={17}
-                        color={theme.inkSecondary}
-                        strokeWidth={1.8}
-                      />
-                    ) : (
-                      <ChevronDown
-                        size={17}
-                        color={theme.inkSecondary}
-                        strokeWidth={1.8}
-                      />
-                    )}
-                  </Pressable>
-
-                  {showEditProfile ? (
-                    <View
-                      style={[
-                        styles.inlineEditPanel,
+                      onPress={() => openEditAddress(profile)}
+                      accessibilityLabel={`Edit ${profile.city}`}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.smallIconBtn,
                         {
-                          backgroundColor: theme.surfaceWarm,
-                          borderColor: theme.border,
+                          backgroundColor: theme.surface,
+                          opacity: pressed ? 0.75 : 1,
                         },
                       ]}>
-                      <View style={styles.twoCol}>
-                        <View style={styles.flexOne}>
-                          <Field
-                            label="Full name"
-                            value={editFullName}
-                            onChangeText={setEditFullName}
-                            placeholder="Your name"
-                          />
-                        </View>
-                        <View style={styles.flexOne}>
-                          <Field
-                            label="Email"
-                            value={editEmail}
-                            onChangeText={setEditEmail}
-                            autoCapitalize="none"
-                            keyboardType="email-address"
-                          />
-                        </View>
-                      </View>
-                      <View style={styles.endRow}>
-                        <Button
-                          label="Save changes"
-                          size="sm"
-                          loading={savingProfile}
-                          onPress={() => void handleUpdateProfile()}
-                        />
-                      </View>
-                    </View>
-                  ) : null}
-
-                  <Pressable
-                    onPress={() => router.push('/catalog?tab=estimates')}
-                    style={({ pressed }) => [
-                      styles.settingRow,
-                      {
-                        backgroundColor: theme.surfaceSubtle,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}>
-                    <View
-                      style={[
-                        styles.settingIconBox,
-                        { backgroundColor: theme.surface },
-                      ]}>
-                      <Calculator
-                        size={15}
-                        color={theme.primary}
+                      <Pencil
+                        size={13}
+                        color={theme.ink}
                         strokeWidth={1.9}
                       />
-                    </View>
-                    <View style={styles.settingTextCol}>
-                      <Text
-                        style={[styles.settingTitle, { color: theme.ink }]}>
-                        Saved landed-cost estimates
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metaCopy,
-                          { color: theme.inkSecondary },
-                        ]}>
-                        View your saved customs, shipping & FX snapshots in MAD
-                      </Text>
-                    </View>
-                    <ChevronRight
-                      size={17}
-                      color={theme.inkSecondary}
-                      strokeWidth={1.8}
-                    />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => router.push('/sessions')}
-                    style={({ pressed }) => [
-                      styles.settingRow,
-                      {
-                        backgroundColor: theme.surfaceSubtle,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}>
-                    <View
-                      style={[
-                        styles.settingIconBox,
-                        { backgroundColor: theme.surface },
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void handleDeleteShipping(profile.id)}
+                      accessibilityLabel={`Remove ${profile.city}`}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.smallIconBtn,
+                        {
+                          backgroundColor: theme.crimsonSoft,
+                          opacity: pressed ? 0.75 : 1,
+                        },
                       ]}>
-                      <Sparkles
-                        size={15}
-                        color={theme.primary}
+                      <Trash2
+                        size={13}
+                        color={theme.crimson}
                         strokeWidth={1.9}
                       />
-                    </View>
-                    <View style={styles.settingTextCol}>
-                      <Text
-                        style={[styles.settingTitle, { color: theme.ink }]}>
-                        AI shopping requests
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metaCopy,
-                          { color: theme.inkSecondary },
-                        ]}>
-                        Review your active budgets and curated matches
-                      </Text>
-                    </View>
-                    <ChevronRight
-                      size={17}
-                      color={theme.inkSecondary}
-                      strokeWidth={1.8}
-                    />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => router.push('/welcome-carousel')}
-                    style={({ pressed }) => [
-                      styles.settingRow,
-                      {
-                        backgroundColor: theme.surfaceSubtle,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}>
-                    <View
-                      style={[
-                        styles.settingIconBox,
-                        { backgroundColor: theme.surface },
-                      ]}>
-                      <Compass
-                        size={15}
-                        color={theme.primary}
-                        strokeWidth={1.9}
-                      />
-                    </View>
-                    <View style={styles.settingTextCol}>
-                      <Text
-                        style={[styles.settingTitle, { color: theme.ink }]}>
-                        App guide
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metaCopy,
-                          { color: theme.inkSecondary },
-                        ]}>
-                        Replay the quick introduction to ShopAI
-                      </Text>
-                    </View>
-                    <ChevronRight
-                      size={17}
-                      color={theme.inkSecondary}
-                      strokeWidth={1.8}
-                    />
-                  </Pressable>
-                </View>
-              </Card>
-            </>
-          )}
-        </View>
-
-        {/* Secondary Column: Appearance (+ Admin Studio strictly for admins/curators) */}
-        <View style={isDesktop ? styles.sideCol : styles.fullCol}>
-          <Card variant="elevated" padding="md">
-            <SectionTitle
-              title="Appearance"
-              subtitle={isDark ? 'Midnight Violet dark mode' : 'Soft Lavender light mode'}
-              right={
-                <AnimatedThemeToggler
-                  size={34}
-                  iconSize={16}
-                  strokeWidth={1.8}
-                  iconColor={theme.primary}
-                />
-              }
-            />
-            <SegmentedControl<ThemePreference>
-              value={themePreference}
-              onChange={handleThemePreferenceChange}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-                { value: 'system', label: 'System' },
-              ]}
-            />
-          </Card>
-
-          {isAuthenticated ? (
-            <Button
-              label="Sign out"
-              variant="danger"
-              size="lg"
-              icon={<LogOut size={15} color={theme.crimson} strokeWidth={1.9} />}
-              onPress={handleSignOut}
-            />
-          ) : (
-            <Card padding="md">
-              <Pressable
-                onPress={() => setShowGuestServer((v) => !v)}
-                style={styles.rowBetween}>
-                <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
-                  Server connection settings
-                </Text>
-                {showGuestServer ? (
-                  <ChevronUp
-                    size={16}
-                    color={theme.inkSecondary}
-                    strokeWidth={1.8}
-                  />
-                ) : (
-                  <ChevronDown
-                    size={16}
-                    color={theme.inkSecondary}
-                    strokeWidth={1.8}
-                  />
-                )}
-              </Pressable>
-              {showGuestServer ? renderServerControls() : null}
-            </Card>
-          )}
-
-          {/* Admin & Curator Studio — NEVER shown to regular shoppers */}
-          {canManageCatalogue ? (
-            <Card variant="warm" padding="md">
-              <Pressable
-                onPress={() => setShowAdminTools((v) => !v)}
-                style={styles.rowBetween}>
-                <View style={styles.tagRow}>
-                  <Shield size={16} color={theme.primary} strokeWidth={2} />
-                  <Text style={[styles.subSectionTitle, { color: theme.ink }]}>
-                    {isAdmin ? 'Admin Studio' : 'Curator Studio'}
-                  </Text>
-                </View>
-                {showAdminTools ? (
-                  <ChevronUp
-                    size={17}
-                    color={theme.inkSecondary}
-                    strokeWidth={1.8}
-                  />
-                ) : (
-                  <ChevronDown
-                    size={17}
-                    color={theme.inkSecondary}
-                    strokeWidth={1.8}
-                  />
-                )}
-              </Pressable>
-
-              {showAdminTools ? (
-                <View style={styles.adminBody}>
-                  {userId ? <MonoText>ID: {userId}</MonoText> : null}
-
-                  <View style={styles.actionRow}>
-                    <Button
-                      label="Preview Shopper View"
-                      variant="secondary"
-                      size="sm"
-                      loading={switchingRole}
-                      icon={
-                        <ShoppingBag
-                          size={13}
-                          color={theme.ink}
-                          strokeWidth={1.9}
-                        />
-                      }
-                      onPress={() => void handleSwitchRoleView('user')}
-                    />
-                    <Button
-                      label="Manage Catalogue"
-                      size="sm"
-                      icon={
-                        <RefreshCw
-                          size={13}
-                          color={theme.ctaText}
-                          strokeWidth={1.9}
-                        />
-                      }
-                      onPress={() => router.push('/catalog')}
-                    />
+                    </Pressable>
                   </View>
-
-                  {isAdmin && directoryUsers.length > 0 ? (
-                    <>
-                      <Divider />
-                      <View style={styles.rowBetween}>
-                        <Text
-                          style={[
-                            styles.subSectionTitle,
-                            { color: theme.ink },
-                          ]}>
-                          Registered accounts ({directoryUsers.length})
-                        </Text>
-                        <Users
-                          size={15}
-                          color={theme.primary}
-                          strokeWidth={1.8}
-                        />
-                      </View>
-                      <View style={styles.profileList}>
-                        {directoryUsers.map((acct) => (
-                          <View
-                            key={acct.id}
-                            style={[
-                              styles.addressRow,
-                              {
-                                borderColor: theme.border,
-                                backgroundColor: theme.surface,
-                              },
-                            ]}>
-                            <View style={styles.rowBetween}>
-                              <View style={styles.titleBlock}>
-                                <Text
-                                  style={[
-                                    styles.itemTitle,
-                                    { color: theme.ink },
-                                  ]}>
-                                  {acct.full_name || acct.email}
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.metaCopy,
-                                    { color: theme.inkSecondary },
-                                  ]}>
-                                  {acct.email}
-                                </Text>
-                              </View>
-                              <Badge
-                                label={
-                                  acct.role === 'admin'
-                                    ? 'Admin'
-                                    : acct.role === 'curator'
-                                      ? 'Curator'
-                                      : 'Shopper'
-                                }
-                                tone={
-                                  acct.role === 'admin' ||
-                                  acct.role === 'curator'
-                                    ? 'accent'
-                                    : 'neutral'
-                                }
-                              />
-                            </View>
-                          </View>
-                        ))}
-                      </View>
-                    </>
-                  ) : null}
-
-                  <Divider />
-                  {renderServerControls()}
                 </View>
-              ) : null}
-            </Card>
-          ) : null}
+
+                {!profile.is_default ? (
+                  <Pressable
+                    onPress={() => void handleSetDefaultShipping(profile.id)}
+                    style={({ pressed }) => [
+                      styles.setDefaultPill,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}>
+                    <Text
+                      style={[styles.setDefaultText, { color: theme.ink }]}>
+                      Set as default
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {!showAddressForm ? (
+          <Button
+            label="Add delivery city"
+            variant="secondary"
+            size="md"
+            icon={<Plus size={15} color={theme.ink} strokeWidth={2} />}
+            onPress={() => {
+              setEditingProfileId(null);
+              setCity('');
+              setPostalCode('');
+              setCountryCode('MA');
+              setPreferredCurrency('MAD');
+              setShowAddressForm(true);
+            }}
+          />
+        ) : (
+          <View
+            style={[
+              styles.addressFormBox,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+              },
+            ]}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.formHeading, { color: theme.ink }]}>
+                {editingProfileId ? 'Edit destination' : 'New destination'}
+              </Text>
+              <Pressable onPress={resetAddressForm}>
+                <Text style={[styles.metaLink, { color: theme.inkSecondary }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.chipWrap}>
+              {MOROCCAN_CITIES.map((preset) => {
+                const selected = city === preset.city;
+                return (
+                  <Pressable
+                    key={preset.city}
+                    onPress={() => {
+                      setCity(preset.city);
+                      setPostalCode(preset.postal);
+                      setCountryCode('MA');
+                      setPreferredCurrency('MAD');
+                    }}
+                    style={[
+                      styles.cityChip,
+                      {
+                        backgroundColor: selected
+                          ? theme.ctaBg
+                          : theme.surface,
+                        borderColor: selected ? theme.ctaBg : theme.border,
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.cityChipText,
+                        {
+                          color: selected ? theme.ctaText : theme.inkBody,
+                        },
+                      ]}>
+                      {preset.city}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={styles.flexOne}>
+                <Field
+                  label="City"
+                  value={city}
+                  onChangeText={setCity}
+                  placeholder="Casablanca"
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Field
+                  label="Postal code"
+                  value={postalCode}
+                  onChangeText={setPostalCode}
+                  placeholder="20000"
+                />
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() => setShowAdvancedAddress((v) => !v)}
+              style={styles.inlineToggle}>
+              <Text style={[styles.metaLink, { color: theme.primary }]}>
+                {showAdvancedAddress
+                  ? 'Hide country & currency'
+                  : 'Change country or currency (default: MA · MAD)'}
+              </Text>
+            </Pressable>
+
+            {showAdvancedAddress ? (
+              <View style={styles.twoCol}>
+                <View style={styles.flexOne}>
+                  <Field
+                    label="Country code"
+                    value={countryCode}
+                    onChangeText={setCountryCode}
+                    placeholder="MA"
+                    maxLength={2}
+                    autoCapitalize="characters"
+                  />
+                </View>
+                <View style={styles.flexOne}>
+                  <Field
+                    label="Currency"
+                    value={preferredCurrency}
+                    onChangeText={setPreferredCurrency}
+                    placeholder="MAD"
+                    maxLength={3}
+                    autoCapitalize="characters"
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            <Button
+              label={
+                editingProfileId ? 'Save destination' : 'Add destination'
+              }
+              size="md"
+              loading={savingShipping}
+              onPress={() => void handleSaveShipping()}
+            />
+          </View>
+        )}
+      </AccountSheet>
+
+      {/* ─── Sheet: Security & Account ─── */}
+      <AccountSheet
+        visible={activeSheet === 'security'}
+        title="Security & account"
+        subtitle="Manage your password and account lifecycle"
+        onClose={() => {
+          setDeleteArmed(false);
+          setActiveSheet(null);
+        }}>
+        <View
+          style={[
+            styles.statusPanel,
+            {
+              backgroundColor: theme.surfaceSubtle,
+              borderColor: theme.border,
+            },
+          ]}>
+          <View style={styles.rowBetween}>
+            <View style={styles.inlineRow}>
+              <ShieldCheck
+                size={18}
+                color={theme.emerald}
+                strokeWidth={2}
+              />
+              <Text style={[styles.formHeading, { color: theme.ink }]}>
+                Account active
+              </Text>
+            </View>
+            <Badge
+              label={user?.role === 'admin' ? 'Admin' : user?.role === 'curator' ? 'Curator' : 'Shopper'}
+              tone={canManageCatalogue ? 'accent' : 'neutral'}
+            />
+          </View>
+          <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+            Signed in as {user?.email ?? '—'}
+            {memberSince ? ` · ${memberSince}` : ''}
+          </Text>
         </View>
-      </View>
-    </ScreenShell>
+
+        <Button
+          label="Reset password"
+          variant="secondary"
+          size="lg"
+          icon={<KeyRound size={15} color={theme.ink} strokeWidth={1.9} />}
+          onPress={() => {
+            setActiveSheet(null);
+            router.push({
+              pathname: '/forgot-password',
+              params: user?.email ? { email: user.email } : {},
+            });
+          }}
+        />
+
+        <Divider />
+
+        <View style={styles.dangerZone}>
+          <View style={styles.inlineRow}>
+            <AlertTriangle
+              size={15}
+              color={theme.crimson}
+              strokeWidth={2}
+            />
+            <Text style={[styles.formHeading, { color: theme.crimson }]}>
+              Delete account
+            </Text>
+          </View>
+          <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+            Permanently removes your ShopAI account, saved list, delivery
+            profiles, and shopping sessions. This cannot be undone.
+          </Text>
+
+          {deleteArmed ? (
+            <View style={styles.dangerConfirmStack}>
+              <Banner
+                tone="danger"
+                message="Press Permanently delete to confirm removing your account."
+              />
+              <View style={styles.dangerBtnRow}>
+                <Button
+                  label="Cancel"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setDeleteArmed(false)}
+                />
+                <Button
+                  label="Permanently delete"
+                  variant="danger"
+                  size="sm"
+                  loading={deletingAccount}
+                  onPress={() => void handleDeleteAccount()}
+                />
+              </View>
+            </View>
+          ) : (
+            <Button
+              label="Delete my account"
+              variant="danger"
+              size="md"
+              onPress={() => setDeleteArmed(true)}
+            />
+          )}
+        </View>
+      </AccountSheet>
+
+      {/* ─── Sheet: Registered Accounts (Admin only) ─── */}
+      <AccountSheet
+        visible={activeSheet === 'directory' && isAdmin}
+        title={`Registered accounts (${directoryUsers.length})`}
+        subtitle="Members provisioned in the ShopAI backend"
+        onClose={() => setActiveSheet(null)}>
+        <Field
+          value={directoryQuery}
+          onChangeText={setDirectoryQuery}
+          placeholder="Search by name, email, or role..."
+          autoCapitalize="none"
+          leadingIcon={
+            <Search size={15} color={theme.inkTertiary} strokeWidth={1.8} />
+          }
+        />
+
+        <View style={styles.sheetList}>
+          {filteredDirectory.map((acct) => (
+            <View
+              key={acct.id}
+              style={[
+                styles.directoryCard,
+                {
+                  backgroundColor: theme.surfaceSubtle,
+                  borderColor: theme.border,
+                },
+              ]}>
+              <View
+                style={[
+                  styles.miniAvatar,
+                  { backgroundColor: theme.surface },
+                ]}>
+                <Text
+                  style={[styles.miniAvatarText, { color: theme.primary }]}>
+                  {getInitials(acct.full_name, acct.email)}
+                </Text>
+              </View>
+              <View style={styles.directoryInfo}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.directoryName, { color: theme.ink }]}>
+                  {acct.full_name || acct.email}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+                  {acct.email}
+                </Text>
+              </View>
+              <Badge
+                label={
+                  acct.role === 'admin'
+                    ? 'Admin'
+                    : acct.role === 'curator'
+                      ? 'Curator'
+                      : 'Shopper'
+                }
+                tone={
+                  acct.role === 'admin' || acct.role === 'curator'
+                    ? 'accent'
+                    : 'neutral'
+                }
+              />
+            </View>
+          ))}
+        </View>
+      </AccountSheet>
+
+      {/* ─── Sheet: Backend Server Connection ─── */}
+      <AccountSheet
+        visible={activeSheet === 'server'}
+        title="Backend connection"
+        subtitle="Configure the ShopAI API origin and check live health"
+        onClose={() => {
+          setPendingUrl(null);
+          setUrlError(null);
+          setActiveSheet(null);
+        }}>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.formHeading, { color: theme.ink }]}>
+            Service status
+          </Text>
+          <Badge
+            dot
+            label={
+              health.status === 'online'
+                ? 'Online'
+                : health.status === 'offline'
+                  ? 'Offline'
+                  : 'Checking'
+            }
+            tone={
+              health.status === 'online'
+                ? 'success'
+                : health.status === 'offline'
+                  ? 'danger'
+                  : 'warning'
+            }
+          />
+        </View>
+
+        <Field
+          label="API base URL"
+          value={urlInput}
+          onChangeText={setUrlInput}
+          placeholder="http://localhost:8000/api/v1"
+          autoCapitalize="none"
+          autoCorrect={false}
+          leadingIcon={
+            <Server size={15} color={theme.inkTertiary} strokeWidth={1.6} />
+          }
+          helper="For Expo Go on a phone, use your computer's local Wi-Fi IP."
+        />
+
+        {urlError ? (
+          <Text style={[styles.metaCopy, { color: theme.crimson }]}>
+            {urlError}
+          </Text>
+        ) : null}
+
+        {trustedOrigin === null ? (
+          <Banner
+            tone="warning"
+            message={`Origin not trusted yet: ${apiOrigin(apiBaseUrl)}. Press Save & Ping to trust it.`}
+          />
+        ) : null}
+
+        {pendingUrl ? (
+          <Banner
+            tone="warning"
+            message={`Switch from ${apiOrigin(apiBaseUrl)} to ${apiOrigin(pendingUrl)}? You will be signed out. Press Trust & switch to continue.`}
+          />
+        ) : null}
+
+        {health.data ? (
+          <Text style={[styles.metaCopy, { color: theme.emerald }]}>
+            {health.data.service}
+          </Text>
+        ) : health.error ? (
+          <Text style={[styles.metaCopy, { color: theme.crimson }]}>
+            {health.error}
+          </Text>
+        ) : null}
+
+        <View style={styles.serverBtnRow}>
+          <Button
+            label={pendingUrl ? 'Trust & switch' : 'Save & Ping'}
+            size="sm"
+            onPress={() => void handleSaveApiUrl()}
+          />
+          {pendingUrl ? (
+            <Button
+              label="Cancel"
+              variant="ghost"
+              size="sm"
+              onPress={() => setPendingUrl(null)}
+            />
+          ) : null}
+          <Button
+            label="Reset default"
+            variant="ghost"
+            size="sm"
+            onPress={() => {
+              void resetApiBaseUrl().then(() =>
+                checkHealth('http://localhost:8000/api/v1'),
+              );
+            }}
+          />
+        </View>
+
+        {userId ? (
+          <>
+            <Divider />
+            <View style={styles.monoBox}>
+              <Text
+                style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+                Account ID
+              </Text>
+              <MonoText>{userId}</MonoText>
+            </View>
+          </>
+        ) : null}
+      </AccountSheet>
+
+      {/* ─── Sheet: Quick Sign In / Register (supports ?mode=login|register) ─── */}
+      <AccountSheet
+        visible={activeSheet === 'auth' && !isAuthenticated}
+        title={authMode === 'login' ? 'Sign in' : 'Create account'}
+        subtitle="Sync your saved list, delivery city, and MAD quotes"
+        onClose={() => setActiveSheet(null)}>
+        <SegmentedControl
+          value={authMode}
+          onChange={setAuthMode}
+          options={[
+            { value: 'login', label: 'Sign in' },
+            { value: 'register', label: 'Create account' },
+          ]}
+        />
+        {authMode === 'register' ? (
+          <Field
+            label="Full name"
+            value={fullName}
+            onChangeText={setFullName}
+            placeholder="Salma Benali"
+          />
+        ) : null}
+        <Field
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="you@example.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+        <Field
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          placeholder={
+            authMode === 'register'
+              ? 'At least 8 characters'
+              : 'Enter your password'
+          }
+          secureTextEntry
+          onSubmitEditing={() => void handleAuthSubmit()}
+        />
+        <Button
+          label={authMode === 'login' ? 'Sign in' : 'Create account'}
+          size="lg"
+          loading={authBusy}
+          onPress={() => void handleAuthSubmit()}
+        />
+        {authMode === 'login' ? (
+          <Pressable
+            onPress={() => {
+              setActiveSheet(null);
+              router.push('/forgot-password');
+            }}
+            style={styles.forgotLink}>
+            <Text style={[styles.metaLink, { color: theme.primary }]}>
+              Forgot your password?
+            </Text>
+          </Pressable>
+        ) : null}
+      </AccountSheet>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  desktopCols: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.four,
-  },
-  stackedCols: {
-    gap: Spacing.four,
-  },
-  primaryCol: {
-    flex: 1.55,
-    gap: Spacing.four,
-  },
-  sideCol: {
+  safe: {
     flex: 1,
-    gap: Spacing.three,
-  },
-  fullCol: {
     width: '100%',
-    gap: Spacing.three,
   },
-  heroRow: {
+  scroll: {
+    flex: 1,
+    width: '100%',
+  },
+  scrollContent: {
+    width: '100%',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two + 4,
+    paddingBottom: BottomTabInset + Spacing.five,
+    alignItems: 'center',
+  },
+  mobileWebPad: {
+    paddingBottom: 128,
+  },
+  desktopWebPad: {
+    paddingHorizontal: Spacing.five,
+    paddingTop: Spacing.four,
+    paddingBottom: 128,
+  },
+  column: {
+    width: '100%',
+    gap: 22,
+  },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
+    justifyContent: 'space-between',
+    minHeight: 42,
   },
-  avatarCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    fontSize: 22,
+  topBarTitle: {
+    fontSize: 24,
     fontWeight: '700',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
     fontFamily: Fonts.sans,
   },
-  heroInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  heroNameRow: {
+  topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 8,
   },
+  editPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    height: 36,
+    borderRadius: Radii.pill,
+  },
+  editPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  heroWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
+    gap: 12,
+    position: 'relative',
+    overflow: 'visible',
+  },
+  heroTextStack: {
+    alignItems: 'center',
+    gap: 3,
+  },
   heroName: {
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: '700',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
+    textAlign: 'center',
     fontFamily: Fonts.sans,
   },
   heroEmail: {
-    fontSize: 13.5,
+    fontSize: 14,
+    textAlign: 'center',
     fontFamily: Fonts.sans,
   },
-  statsStrip: {
+  heroMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Radii.md,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
   },
-  statCell: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statNumber: {
-    fontSize: 19,
-    fontWeight: '700',
-    fontFamily: Fonts.sans,
-    fontVariant: ['tabular-nums'],
-  },
-  statLabel: {
+  memberSince: {
     fontSize: 12,
     fontWeight: '500',
     fontFamily: Fonts.sans,
   },
-  statDivider: {
-    width: 1,
-    height: 28,
-  },
-  emptyAddressWrap: {
-    gap: 10,
-  },
-  addDrawer: {
-    borderTopWidth: 1,
-    paddingTop: Spacing.three,
-    gap: Spacing.three,
-  },
-  inlineToggle: {
-    alignSelf: 'flex-start',
-  },
-  settingsGroup: {
-    gap: 10,
-  },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 13,
-    borderRadius: Radii.md,
-  },
-  settingIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+  guestAvatarRing: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  settingTextCol: {
-    flex: 1,
-    gap: 2,
+  guestAvatarCore: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  settingTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
+  guestSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    maxWidth: 320,
     fontFamily: Fonts.sans,
   },
-  inlineEditPanel: {
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 14,
-    gap: Spacing.three,
+  guestCtaStack: {
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
   },
-  forgotLink: {
-    alignSelf: 'center',
-    paddingVertical: 4,
+  fullWidthBtn: {
+    width: '100%',
   },
-  forgotText: {
+  demoLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+  },
+  demoLinkText: {
     fontSize: 13.5,
     fontWeight: '600',
     fontFamily: Fonts.sans,
   },
-  twoCol: {
+  activityStrip: {
     flexDirection: 'row',
-    gap: Spacing.two + 4,
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  flexOne: {
+  activityCell: {
     flex: 1,
-    minWidth: 160,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 15,
+    paddingHorizontal: 8,
+    gap: 5,
   },
-  endRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+  activityIconPip: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 1,
   },
-  chipWrap: {
+  activityNumber: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    fontFamily: Fonts.sans,
+    fontVariant: ['tabular-nums'],
+  },
+  activityLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    fontFamily: Fonts.sans,
+  },
+  activityDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 44,
+  },
+  quickCityWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    padding: 15,
   },
   cityChip: {
     flexDirection: 'row',
@@ -1591,68 +2075,211 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cityChipText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '500',
     fontFamily: Fonts.sans,
   },
-  profileList: {
-    gap: 10,
+  appearanceBlock: {
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+    gap: 12,
   },
-  addressRow: {
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 14,
+  appearanceTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
   },
-  iconDangerBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: Radii.pill,
+  inlineIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowBetween: {
+  appearanceTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  appearanceTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.15,
+    fontFamily: Fonts.sans,
+  },
+  appearanceSub: {
+    fontSize: 12.5,
+    fontFamily: Fonts.sans,
+  },
+  insetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 64,
+  },
+  colophon: {
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '500',
+    paddingTop: 4,
+    paddingBottom: 8,
+    fontFamily: Fonts.sans,
+  },
+  sheetActions: {
+    paddingTop: 4,
+  },
+  sheetList: {
+    gap: 10,
+  },
+  addressCard: {
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: 14,
+    gap: 10,
+  },
+  addressTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
-    flexWrap: 'wrap',
+    gap: 10,
   },
-  titleBlock: {
+  addressInfo: {
     flex: 1,
-    minWidth: 150,
     gap: 3,
   },
-  itemTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    fontFamily: Fonts.sans,
-  },
-  subSectionTitle: {
-    fontSize: 15,
+  addressCity: {
+    fontSize: 15.5,
     fontWeight: '700',
     fontFamily: Fonts.sans,
   },
-  tagRow: {
+  addressBtns: {
     flexDirection: 'row',
-    gap: 8,
     alignItems: 'center',
+    gap: 8,
+  },
+  smallIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setDefaultPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  setDefaultText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  addressFormBox: {
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: 14,
+    gap: 12,
+  },
+  formHeading: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: 10,
     flexWrap: 'wrap',
   },
-  actionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    alignItems: 'center',
+  flexOne: {
+    flex: 1,
+    minWidth: 140,
+  },
+  inlineToggle: {
+    alignSelf: 'flex-start',
+  },
+  metaLink: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
   },
   metaCopy: {
     fontSize: 12.5,
     lineHeight: 18,
     fontFamily: Fonts.sans,
   },
-  adminBody: {
-    gap: Spacing.three,
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  serverStack: {
-    gap: Spacing.two + 4,
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  statusPanel: {
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: 14,
+    gap: 8,
+  },
+  dangerZone: {
+    gap: 10,
+  },
+  dangerConfirmStack: {
+    gap: 10,
+  },
+  dangerBtnRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  directoryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: 12,
+  },
+  miniAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniAvatarText: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
+  },
+  directoryInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  directoryName: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    fontFamily: Fonts.sans,
+  },
+  serverBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'center',
+  },
+  monoBox: {
+    gap: 4,
+  },
+  forgotLink: {
+    alignSelf: 'center',
+    paddingVertical: 4,
   },
 });
