@@ -1001,6 +1001,7 @@ export default function HomeScreen() {
                   styles.emptyInline,
                   { backgroundColor: theme.surface, borderColor: theme.borderLight },
                 ]}>
+                  <Store size={24} color={theme.inkSecondary} strokeWidth={1.8} />
                 <Text style={[styles.emptyInlineTitle, { color: theme.ink }]}>
                   {products.length === 0
                     ? 'No products tracked yet'
