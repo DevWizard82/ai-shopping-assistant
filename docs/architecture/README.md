@@ -1,7 +1,7 @@
 # Application architecture
 
 Status: **Implemented** for the backend, database, infrastructure and the
-Expo frontend MVP described here; the AI agent layer is **Scaffolded**.
+Expo frontend MVP and the A5 bounded agent execution layer are implemented; some integrations remain partial.
 Details are labeled throughout.
 
 - [System overview](#system-overview)
@@ -82,7 +82,7 @@ Current responsibilities:
 | ORM models | 18 tables in `backend/app/models/__init__.py` | Implemented |
 | PostgreSQL | Persistent source of truth | Implemented |
 | Redis | Optional read-through cache for catalogue reads | Implemented (optional) |
-| LangGraph / OpenAI | Dependencies and an `agent_runs` table only | Scaffolded |
+| LangGraph / OpenAI | Bounded read-only agent execution, tool registry, persisted runs/steps, Ask AI endpoint and frontend integration | Implemented (A5 MVP) |
 | Integrations | Retailer adapter protocol and registry; no production adapter registered | Scaffolded |
 
 ---
@@ -112,7 +112,8 @@ route → service → repository → ORM flow.
 | `services/` | Business rules, ownership, cache, commit/rollback |
 | `cache/` | `CacheService` protocol, `RedisCache`, `NullCache`, key builders, TTLs, client factory |
 | `domain/` | Pure domain logic with no infrastructure imports (`Money`, normalization, identifiers, units) |
-| `agents/`, `integrations/` | Empty placeholder packages |
+| `agents/` | Bounded LangGraph execution, OpenAI provider client, lifecycle/limits, redaction, and 14 read-only tools |
+| `integrations/` | Retailer adapter protocol and registry; no production adapter registered |
 | `migrations/` | Alembic environment and revisions |
 | `tests/` | Fast SQLite suite plus PostgreSQL/Redis integration suite |
 

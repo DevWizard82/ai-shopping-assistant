@@ -680,7 +680,9 @@ export default function SignInScreen({ data, on = {} }: Props) {
             <SubmitButton status={status} onPress={submit} />
           </Animated.View>
 
-          {/* Social & Passkey alternatives */}
+          {/* Social & Passkey alternatives are shown only when a provider is wired. */}
+          {on.socialSignIn ? (
+          <>
           <Animated.View entering={enter(4)} style={styles.dividerRow}>
             <View style={[styles.rule, { backgroundColor: c.border }]} />
             <Text style={[styles.dividerLabel, { color: c.muted }]}>
@@ -737,6 +739,8 @@ export default function SignInScreen({ data, on = {} }: Props) {
               </Text>
             </Pressable>
           </Animated.View>
+          </>
+          ) : null}
 
           <View style={styles.spacer} />
 

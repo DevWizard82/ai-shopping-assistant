@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.api.dependencies import get_session_factory
 from app.cache.service import NullCache
 from app.db.session import get_db
 from app.main import app
@@ -183,6 +184,7 @@ async def client(
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     # ASGITransport does not run the lifespan, so provide the cache it would set.
     app.state.cache = NullCache()
 

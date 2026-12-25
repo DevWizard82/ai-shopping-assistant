@@ -13,7 +13,6 @@ import {
   Server,
   Shield,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
   Trash2,
   Users,
@@ -27,6 +26,7 @@ import {
   type GestureResponderEvent,
 } from 'react-native';
 
+import { DEFAULT_API_BASE_URL } from '@/api/client';
 import {
   landedCostApi,
   sessionsApi,
@@ -43,7 +43,6 @@ import {
   Button,
   Card,
   Divider,
-  EmptyState,
   Field,
   LoadingState,
   MonoText,
@@ -117,12 +116,10 @@ export default function AccountScreen() {
     isAuthenticated,
     isAdmin,
     canManageCatalogue,
-    role,
     user,
     userId,
     login,
     register,
-    loginAsDemo,
     logout,
     setUser,
   } = useApp();
@@ -149,7 +146,6 @@ export default function AccountScreen() {
   const [briefCount, setBriefCount] = useState(0);
 
   // Admin tools
-  const [switchingRole, setSwitchingRole] = useState(false);
   const [directoryUsers, setDirectoryUsers] = useState<UserRead[]>([]);
 
   // Profile edit
@@ -416,29 +412,6 @@ export default function AccountScreen() {
     await checkHealth(normalized);
   };
 
-  const handleSwitchRoleView = async (targetRole: 'user' | 'admin') => {
-    setSwitchingRole(true);
-    setFeedback(null);
-    try {
-      await loginAsDemo(targetRole);
-      setFeedback({
-        tone: 'success',
-        message:
-          targetRole === 'admin'
-            ? 'Switched to Admin Studio view.'
-            : 'Switched to Shopper view.',
-      });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message:
-          err instanceof Error ? err.message : 'Could not switch view',
-      });
-    } finally {
-      setSwitchingRole(false);
-    }
-  };
-
   const handleSignOut = () => {
     void logout().then(() => {
       router.replace('/sign-in');
@@ -527,7 +500,7 @@ export default function AccountScreen() {
           size="sm"
           onPress={() => {
             void resetApiBaseUrl().then(() =>
-              checkHealth('http://localhost:8000/api/v1'),
+              checkHealth(DEFAULT_API_BASE_URL),
             );
           }}
         />
@@ -1317,20 +1290,6 @@ export default function AccountScreen() {
                   {userId ? <MonoText>ID: {userId}</MonoText> : null}
 
                   <View style={styles.actionRow}>
-                    <Button
-                      label="Preview Shopper View"
-                      variant="secondary"
-                      size="sm"
-                      loading={switchingRole}
-                      icon={
-                        <ShoppingBag
-                          size={13}
-                          color={theme.ink}
-                          strokeWidth={1.9}
-                        />
-                      }
-                      onPress={() => void handleSwitchRoleView('user')}
-                    />
                     <Button
                       label="Manage Catalogue"
                       size="sm"

@@ -1,4 +1,5 @@
 from app.repositories.agent import AgentRunRepository
+from app.repositories.agent_step import AgentRunStepRepository
 from app.repositories.attribute_evidence import AttributeEvidenceRepository
 from app.repositories.ingestion_attempt import IngestionAttemptRepository
 from app.repositories.landed_cost import LandedCostEstimateRepository
@@ -21,6 +22,7 @@ from app.repositories.wishlist import WishlistRepository
 
 __all__ = [
     "AgentRunRepository",
+    "AgentRunStepRepository",
     "AttributeEvidenceRepository",
     "IngestionAttemptRepository",
     "LandedCostEstimateRepository",

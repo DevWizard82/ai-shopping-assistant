@@ -68,7 +68,11 @@ type ProductViewMode = 'list' | 'grid';
 export default function CatalogScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{
+    tab?: string;
+    product?: string;
+    listing?: string;
+  }>();
   const { apiBaseUrl, isAuthenticated, canManageCatalogue } = useApp();
 
   const [tab, setTab] = useState<CatalogTab>(
@@ -161,6 +165,21 @@ export default function CatalogScreen() {
 
   // Expanded Listing -> price history
   const [expandedListingId, setExpandedListingId] = useState<string | null>(null);
+  const consumedDeepLink = useRef<string | null>(null);
+
+  useEffect(() => {
+    const key = params.product || params.listing;
+    if (!key || consumedDeepLink.current === key) return;
+    if (params.product && products.some((p) => p.id === params.product)) {
+      consumedDeepLink.current = key;
+      setTab('products');
+      setExpandedProductId(params.product);
+    } else if (params.listing && listings.some((l) => l.id === params.listing)) {
+      consumedDeepLink.current = key;
+      setTab('listings');
+      setExpandedListingId(params.listing);
+    }
+  }, [params.product, params.listing, products, listings]);
   const [pricePoints, setPricePoints] = useState<PriceHistoryRead[]>([]);
   const [loadingPriceHistory, setLoadingPriceHistory] = useState(false);
   const [newPricePoint, setNewPricePoint] = useState('');

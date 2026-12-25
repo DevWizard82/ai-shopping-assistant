@@ -1,16 +1,28 @@
+from collections.abc import AsyncGenerator
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import CurrentUser, get_db
-from app.schemas.agent import (
-    AgentRunCreate,
-    AgentRunExecutionUpdate,
-    AgentRunRead,
+from app.agents.executor import (
+    AgentExecutionFailedError,
+    AgentExecutionService,
+    AgentExecutionTimeoutError,
 )
+from app.agents.llm import (
+    AgentConfigurationError,
+    AgentDisabledError,
+    LlmClient,
+    build_llm_client,
+)
+from app.agents.tools.defaults import build_agent_registry
+from app.api.dependencies import CurrentUser, SessionFactoryDep, get_db
+from app.core.config import Settings, settings
+from app.schemas.agent import AgentRunCreate, AgentRunRead
+from app.schemas.agent_execution import AgentExecutionRead
 from app.services import AgentRunService
+from app.services.agent import AgentConcurrencyLimitError, AgentRateLimitError
 
 router = APIRouter()
 
@@ -19,6 +31,39 @@ def get_agent_run_service(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> AgentRunService:
     return AgentRunService(session)
+
+
+def get_agent_settings() -> Settings:
+    return settings
+
+
+async def get_agent_llm_client(
+    config: Annotated[Settings, Depends(get_agent_settings)],
+) -> AsyncGenerator[LlmClient, None]:
+    """Build the provider client per request and close it afterwards.
+
+    Missing configuration and the feature gate fail with 503 before any run is
+    claimed. No provider network call happens during application startup.
+    """
+    try:
+        llm = build_llm_client(config)
+    except AgentDisabledError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Agent execution is disabled",
+        ) from exc
+    except AgentConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Agent provider is not configured",
+        ) from exc
+
+    try:
+        yield llm
+    finally:
+        aclose = getattr(llm, "aclose", None)
+        if callable(aclose):
+            await aclose()
 
 
 @router.post(
@@ -55,25 +100,53 @@ async def get_agent_run(
     return await service.get_agent_run(run_id, current_user.id)
 
 
-@router.patch("/{run_id}/execution", response_model=AgentRunRead)
-async def update_agent_execution(
+@router.post("/{run_id}/execute", response_model=AgentExecutionRead)
+async def execute_agent_run(
     run_id: UUID,
-    data: AgentRunExecutionUpdate,
     current_user: CurrentUser,
-    service: Annotated[AgentRunService, Depends(get_agent_run_service)],
+    session_factory: SessionFactoryDep,
+    config: Annotated[Settings, Depends(get_agent_settings)],
+    llm: Annotated[LlmClient, Depends(get_agent_llm_client)],
 ):
-    return await service.update_execution(
-        run_id=run_id,
-        user_id=current_user.id,
-        status=data.status,
-        output_data=data.output_data,
-        error_message=data.error_message,
-        model_name=data.model_name,
-        prompt_tokens=data.prompt_tokens,
-        completion_tokens=data.completion_tokens,
-        started_at=data.started_at,
-        finished_at=data.finished_at,
+    """Execute an owned pending run with the read-only consumer agent."""
+    service = AgentExecutionService(
+        session_factory=session_factory,
+        llm=llm,
+        registry=build_agent_registry(),
+        max_steps=config.agent_max_steps,
+        total_timeout_seconds=config.agent_total_timeout_seconds,
+        max_input_chars=config.agent_max_input_chars,
+        max_concurrent_runs=config.agent_max_concurrent_runs_per_user,
+        rate_limit_requests=config.agent_rate_limit_requests,
+        rate_limit_window_seconds=config.agent_rate_limit_window_seconds,
     )
+    try:
+        return await service.execute(
+            run_id=run_id,
+            user_id=current_user.id,
+            role=current_user.role,
+            request_id=str(uuid4()),
+        )
+    except AgentConcurrencyLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Agent execution concurrency limit exceeded",
+        ) from exc
+    except AgentRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Agent execution rate limit exceeded",
+        ) from exc
+    except AgentExecutionTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Agent execution timed out",
+        ) from exc
+    except AgentExecutionFailedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Agent execution failed",
+        ) from exc
 
 
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)

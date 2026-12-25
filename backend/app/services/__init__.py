@@ -7,6 +7,7 @@ from app.services.listing import ListingService
 from app.services.matching import MatchingService
 from app.services.normalization import NormalizationService
 from app.services.price_history import PriceHistoryService
+from app.services.pricing_intelligence import PricingIntelligenceService
 from app.services.product import ProductService
 from app.services.retailer import RetailerService
 from app.services.retailer_integration import RetailerIntegrationService
@@ -26,6 +27,7 @@ __all__ = [
     "MatchingService",
     "NormalizationService",
     "PriceHistoryService",
+    "PricingIntelligenceService",
     "ProductService",
     "RetailerIntegrationService",
     "RetailerService",
