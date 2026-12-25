@@ -980,7 +980,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => router.push('/catalog')}
                 hitSlop={8}
-                style={styles.sectionLinkBtn}>
+                style={({ pressed }) => [styles.sectionLinkBtn, { opacity: pressed ? 0.6 : 1 }]}>
                 <Text
                   style={[styles.sectionLinkText, { color: theme.inkSecondary }]}>
                  {visibleNewIn.length || 'All'}
@@ -1191,7 +1191,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => router.push('/catalog')}
                 hitSlop={8}
-                style={styles.sectionLinkBtn}>
+                style={({ pressed }) => [styles.sectionLinkBtn, { opacity: pressed ? 0.6 : 1 }]}>
                 <Text
                   style={[styles.sectionLinkText, { color: theme.inkSecondary }]}>
                   All
