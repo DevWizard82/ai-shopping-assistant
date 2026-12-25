@@ -18,11 +18,11 @@ import { ModelSelector, type AssistantMode } from './sources-and-actions';
 export function PromptInput({
   value,
   onChangeText,
-  budgetMin,
+  budgetMin = '',
   onChangeBudgetMin,
-  budgetMax,
+  budgetMax = '',
   onChangeBudgetMax,
-  currency,
+  currency = 'MAD',
   onChangeCurrency,
   mode,
   onChangeMode,
@@ -32,14 +32,14 @@ export function PromptInput({
 }: {
   value: string;
   onChangeText: (text: string) => void;
-  budgetMin: string;
-  onChangeBudgetMin: (text: string) => void;
-  budgetMax: string;
-  onChangeBudgetMax: (text: string) => void;
-  currency: string;
-  onChangeCurrency: (text: string) => void;
-  mode: AssistantMode;
-  onChangeMode: (next: AssistantMode) => void;
+  budgetMin?: string;
+  onChangeBudgetMin?: (text: string) => void;
+  budgetMax?: string;
+  onChangeBudgetMax?: (text: string) => void;
+  currency?: string;
+  onChangeCurrency?: (text: string) => void;
+  mode?: AssistantMode;
+  onChangeMode?: (next: AssistantMode) => void;
   sending: boolean;
   onSend: () => void;
   placeholder?: string;
@@ -47,7 +47,9 @@ export function PromptInput({
   const theme = useTheme();
   const [showBudget, setShowBudget] = useState(false);
   const canSend = value.trim().length >= 2 && !sending;
-  const hasBudget = Boolean(budgetMin.trim() || budgetMax.trim());
+  const supportsBudget = Boolean(onChangeBudgetMin && onChangeBudgetMax);
+  const supportsMode = Boolean(mode && onChangeMode);
+  const hasBudget = supportsBudget && Boolean(budgetMin.trim() || budgetMax.trim());
 
   return (
     <View
@@ -70,7 +72,7 @@ export function PromptInput({
         }}
       />
 
-      {showBudget ? (
+      {supportsBudget && showBudget ? (
         <View
           style={[
             styles.budgetDrawer,
@@ -84,7 +86,7 @@ export function PromptInput({
               <Field
                 label="Min"
                 value={budgetMin}
-                onChangeText={onChangeBudgetMin}
+                onChangeText={onChangeBudgetMin!}
                 placeholder="0"
                 keyboardType="decimal-pad"
               />
@@ -93,7 +95,7 @@ export function PromptInput({
               <Field
                 label="Max"
                 value={budgetMax}
-                onChangeText={onChangeBudgetMax}
+                onChangeText={onChangeBudgetMax!}
                 placeholder="3500"
                 keyboardType="decimal-pad"
               />
@@ -102,7 +104,7 @@ export function PromptInput({
               <Field
                 label="Currency"
                 value={currency}
-                onChangeText={(t) => onChangeCurrency(t.toUpperCase())}
+                onChangeText={(t) => onChangeCurrency?.(t.toUpperCase())}
                 placeholder="MAD"
                 maxLength={3}
                 autoCapitalize="characters"
@@ -114,50 +116,52 @@ export function PromptInput({
 
       <View style={styles.toolbar}>
         <View style={styles.toolbarLeft}>
-          <ModelSelector mode={mode} onChange={onChangeMode} />
-          <Pressable
-            onPress={() => setShowBudget((v) => !v)}
-            style={({ pressed }) => [
-              styles.budgetPill,
-              {
-                backgroundColor:
-                  hasBudget || showBudget
-                    ? theme.surfaceWarm
-                    : theme.surfaceSubtle,
-                borderColor:
-                  hasBudget || showBudget ? theme.primary : theme.borderLight,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}>
-            <SlidersHorizontal
-              size={12}
-              color={hasBudget || showBudget ? theme.primary : theme.inkSecondary}
-              strokeWidth={2}
-            />
-            <Text
-              style={[
-                styles.budgetPillText,
+          {supportsMode ? <ModelSelector mode={mode!} onChange={onChangeMode!} /> : null}
+          {supportsBudget ? (
+            <Pressable
+              onPress={() => setShowBudget((v) => !v)}
+              style={({ pressed }) => [
+                styles.budgetPill,
                 {
-                  color:
-                    hasBudget || showBudget ? theme.ink : theme.inkSecondary,
+                  backgroundColor:
+                    hasBudget || showBudget
+                      ? theme.surfaceWarm
+                      : theme.surfaceSubtle,
+                  borderColor:
+                    hasBudget || showBudget ? theme.primary : theme.borderLight,
+                  opacity: pressed ? 0.8 : 1,
                 },
               ]}>
-              {hasBudget
-                ? `${budgetMin.trim() || '0'}–${budgetMax.trim() || '∞'} ${currency || 'MAD'}`
-                : 'Budget'}
-            </Text>
-            {hasBudget ? (
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
-                  onChangeBudgetMin('');
-                  onChangeBudgetMax('');
-                }}
-                hitSlop={6}>
-                <X size={11} color={theme.inkSecondary} strokeWidth={2.2} />
-              </Pressable>
-            ) : null}
-          </Pressable>
+              <SlidersHorizontal
+                size={12}
+                color={hasBudget || showBudget ? theme.primary : theme.inkSecondary}
+                strokeWidth={2}
+              />
+              <Text
+                style={[
+                  styles.budgetPillText,
+                  {
+                    color:
+                      hasBudget || showBudget ? theme.ink : theme.inkSecondary,
+                  },
+                ]}>
+                {hasBudget
+                  ? `${budgetMin.trim() || '0'}–${budgetMax.trim() || '∞'} ${currency || 'MAD'}`
+                  : 'Budget'}
+              </Text>
+              {hasBudget ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onChangeBudgetMin?.('');
+                    onChangeBudgetMax?.('');
+                  }}
+                  hitSlop={6}>
+                  <X size={11} color={theme.inkSecondary} strokeWidth={2.2} />
+                </Pressable>
+              ) : null}
+            </Pressable>
+          ) : null}
         </View>
 
         <Pressable

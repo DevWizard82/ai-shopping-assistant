@@ -5,9 +5,9 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import app.models  # noqa: F401 - register ORM models on Base.metadata
 from app.core.config import settings
 from app.db.base import Base
-import app.models
 
 config = context.config
 

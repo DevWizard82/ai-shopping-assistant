@@ -84,9 +84,9 @@ export type SearchProduct = {
   price: number;
   was?: number;
   currency?: string;
-  rating: number;
-  reviews: number;
-  freeShipping: boolean;
+  rating?: number;
+  reviews?: number;
+  freeShipping?: boolean;
   inStock: boolean;
   image: ImageSource | string;
   alt: string;
@@ -207,15 +207,19 @@ function filterProducts(
     if (price && !price.test(p.price)) return false;
     if (f.categories.length && !f.categories.includes(p.category)) return false;
     return (
-      p.rating >= f.rating &&
+      (f.rating === 0 || (p.rating !== undefined && p.rating >= f.rating)) &&
       (!f.sale || Boolean(p.was && p.was > p.price)) &&
-      (!f.shipping || p.freeShipping) &&
+      (!f.shipping || p.freeShipping === true) &&
       (!f.stock || p.inStock)
     );
   });
   if (sort === 'low') return list.sort((a, b) => a.price - b.price);
   if (sort === 'rated') {
-    return list.sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
+    return list.sort(
+      (a, b) =>
+        (b.rating ?? -1) - (a.rating ?? -1) ||
+        (b.reviews ?? 0) - (a.reviews ?? 0),
+    );
   }
   const inName = (p: SearchProduct) =>
     words.every((w) => p.name.toLowerCase().includes(w)) ? 0 : 1;
@@ -986,25 +990,33 @@ function ResultRow({
               style={[styles.resultMeta, { color: pal.muted }]}>
               {product.category} · {product.finish}
             </Text>
-            <View style={styles.resultRating}>
-              <Star size={13} color={STAR} fill={STAR} />
-              <Text
-                style={[styles.ratingValue, { color: pal.fg }, TABULAR]}>
-                {product.rating.toFixed(1)}
-              </Text>
-              <Text
-                style={[styles.ratingCount, { color: pal.muted }, TABULAR]}>
-                ({comma(product.reviews)})
-              </Text>
-              {product.freeShipping && (
-                <View style={styles.shipping}>
-                  <Truck size={13} color={pal.muted} strokeWidth={2.1} />
-                  <Text style={[styles.ratingCount, { color: pal.muted }]}>
-                    Free shipping
-                  </Text>
-                </View>
-              )}
-            </View>
+            {product.rating !== undefined || product.freeShipping ? (
+              <View style={styles.resultRating}>
+                {product.rating !== undefined ? (
+                  <>
+                    <Star size={13} color={STAR} fill={STAR} />
+                    <Text
+                      style={[styles.ratingValue, { color: pal.fg }, TABULAR]}>
+                      {product.rating.toFixed(1)}
+                    </Text>
+                    {product.reviews !== undefined ? (
+                      <Text
+                        style={[styles.ratingCount, { color: pal.muted }, TABULAR]}>
+                        ({comma(product.reviews)})
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+                {product.freeShipping ? (
+                  <View style={styles.shipping}>
+                    <Truck size={13} color={pal.muted} strokeWidth={2.1} />
+                    <Text style={[styles.ratingCount, { color: pal.muted }]}>
+                      Free shipping
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             <View style={styles.priceRow}>
               <Text
                 style={[

@@ -82,7 +82,7 @@ frontend/
 | --- | --- | --- |
 | Home | `src/app/index.tsx` | Hero/search, featured deals, brand browsing, wishlist toggles, shopping-session entry points and demo-market seeding |
 | Explore Deals | `src/app/catalog.tsx` | Product, retailer, listing and price-history management; Deals, Offers and My Estimates segments; normalized attributes, offers, matching, retailer search/ingestion, landed-cost forms/history and the owner-only landed-cost insight panel |
-| Ask AI | `src/app/sessions.tsx` | Shopping-session CRUD/status, search-result and agent-run detail and creation |
+| Ask AI | `src/app/sessions.tsx` | Authenticated shopping-session selection/creation (with optional initial budget/currency) and synchronous agent run execution (`POST /agent-runs/{run_id}/execute`), rendering answers, product references, tool evidence, warnings, limitations, and run history |
 | My List | `src/app/wishlist.tsx` | Saved products, add/remove |
 | Profile | `src/app/account.tsx` | Sign in/register, profile update, shipping-profile CRUD/default, API base URL and health check |
 

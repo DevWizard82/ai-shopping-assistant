@@ -151,16 +151,20 @@ Listing history is ordered by `observed_at` descending, then `recorded_at` desce
 
 ### Agent runs
 
-These endpoints manage execution records. No agent logic exists yet; nothing
-writes runs automatically.
+These endpoints manage and execute owner-scoped agent runs. Execution is
+synchronous, disabled by default (`AGENT_ENABLED=false`), and enforces atomic
+per-user concurrency (`SELECT ... FOR UPDATE` on the user row + `pending -> running`
+claim) and rate limits (`429`) before any LLM call.
 
 | Method | Path | Auth | Purpose | Request | Response | Errors |
 | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/agent-runs/` | Bearer | Create a run record for an owned session | `AgentRunCreate` | `201 AgentRunRead` | 404 session, 422 |
 | GET | `/agent-runs/session/{session_id}` | Bearer | Runs of an owned session | — | `200 list[AgentRunRead]` | 404 session |
 | GET | `/agent-runs/{run_id}` | Bearer | Get one | — | `200 AgentRunRead` | 404 |
-| PATCH | `/agent-runs/{run_id}/execution` | Bearer | Update execution fields | `AgentRunExecutionUpdate` | `200 AgentRunRead` | 404, 422 |
+| POST | `/agent-runs/{run_id}/execute` | Bearer | Execute an owned pending run (synchronous) | — | `200 AgentExecutionRead` | 401, 404, 409, 429, 502, 503, 504 |
 | DELETE | `/agent-runs/{run_id}` | Bearer | Delete | — | `204` | 404 |
+
+`POST /agent-runs/{run_id}/execute` claims the run atomically (`pending -> running`), runs the bounded read-only LangGraph agent, persists `agent_run_steps`, and returns the final answer plus structured evidence. The frontend must not send identity, role, ownership, or execution status. Rate/concurrency limits are enforced server-side.
 
 ---
 
@@ -264,7 +268,7 @@ inherit `ORMBaseSchema` (`from_attributes=True`).
 | Schema | Fields |
 | --- | --- |
 | `AgentRunCreate` | `session_id`, `agent_name` (2–100), `input_data` (dict) |
-| `AgentRunExecutionUpdate` | `status` (2–50), `output_data`, `error_message`, `model_name`, `prompt_tokens` (≥ 0), `completion_tokens` (≥ 0), `started_at`, `finished_at` |
+| `AgentExecutionRead` | `run_id`, `status`, `answer`, `evidence[]`, `product_ids[]`, `limitations[]` (no internal token/provider metadata) |
 | `AgentRunRead` | `id`, `session_id`, `agent_name`, `status`, `input_data`, `output_data`, `error_message`, `model_name`, tokens, timestamps |
 
 ---

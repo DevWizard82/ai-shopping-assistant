@@ -72,16 +72,21 @@ async def live_client(client, live_cache):
     yield client
 
 
-async def create_product(client, name="Kettle"):
-    response = await client.post("/api/v1/products/", json={"name": name})
+async def create_product(client, headers, name="Kettle"):
+    response = await client.post(
+        "/api/v1/products/",
+        json={"name": name},
+        headers=headers,
+    )
     assert response.status_code == 201, response.text
     return response.json()
 
 
-async def create_retailer(client):
+async def create_retailer(client, headers):
     response = await client.post(
         "/api/v1/retailers/",
         json={"name": f"Shop {uuid.uuid4().hex[:8]}"},
+        headers=headers,
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -89,6 +94,7 @@ async def create_retailer(client):
 
 async def create_listing(
     client,
+    headers,
     product_id,
     retailer_id,
     *,
@@ -105,15 +111,16 @@ async def create_listing(
             "url": "https://shop.example/kettle",
             "price": "99.90",
         },
+        headers=headers,
     )
     assert response.status_code == 201, response.text
     return response.json()
 
 
 async def test_product_reads_are_cached_in_redis(
-    live_client, live_cache, redis_client, session_factory
+    live_client, live_cache, redis_client, session_factory, curator_headers
 ):
-    product = await create_product(live_client, "Cached kettle")
+    product = await create_product(live_client, curator_headers, "Cached kettle")
     product_id = uuid.UUID(product["id"])
 
     first_list = await live_client.get("/api/v1/products/")
@@ -151,9 +158,9 @@ async def test_product_reads_are_cached_in_redis(
 
 
 async def test_product_writes_invalidate_redis_cache(
-    live_client, live_cache, redis_client
+    live_client, live_cache, redis_client, curator_headers
 ):
-    product = await create_product(live_client)
+    product = await create_product(live_client, curator_headers)
     product_id = uuid.UUID(product["id"])
     list_key = f"{live_cache.prefix}:{product_list(skip=0, limit=20)}"
     item_key = f"{live_cache.prefix}:{product_item(product_id)}"
@@ -165,6 +172,7 @@ async def test_product_writes_invalidate_redis_cache(
     updated = await live_client.patch(
         f"/api/v1/products/{product_id}",
         json={"name": "Updated"},
+        headers=curator_headers,
     )
     assert updated.status_code == 200
     assert await redis_client.exists(list_key, item_key) == 0
@@ -174,23 +182,28 @@ async def test_product_writes_invalidate_redis_cache(
     failed = await live_client.patch(
         f"/api/v1/products/{uuid.uuid4()}",
         json={"name": "Nope"},
+        headers=curator_headers,
     )
     assert failed.status_code == 404
     assert await redis_client.exists(list_key) == 1
 
     await live_client.get(f"/api/v1/products/{product_id}")
-    deleted = await live_client.delete(f"/api/v1/products/{product_id}")
+    deleted = await live_client.delete(
+        f"/api/v1/products/{product_id}",
+        headers=curator_headers,
+    )
     assert deleted.status_code == 204
     assert await redis_client.exists(list_key, item_key) == 0
 
 
 async def test_listing_reads_are_cached_and_isolated(
-    live_client, live_cache, redis_client, session_factory
+    live_client, live_cache, redis_client, session_factory, curator_headers
 ):
-    product = await create_product(live_client)
-    retailer = await create_retailer(live_client)
+    product = await create_product(live_client, curator_headers)
+    retailer = await create_retailer(live_client, curator_headers)
     listing = await create_listing(
         live_client,
+        curator_headers,
         product["id"],
         retailer["id"],
         title="Kettle offer",
@@ -254,12 +267,13 @@ async def test_listing_reads_are_cached_and_isolated(
 
 
 async def test_listing_writes_invalidate_redis_cache(
-    live_client, live_cache, redis_client
+    live_client, live_cache, redis_client, curator_headers
 ):
-    product = await create_product(live_client)
-    retailer = await create_retailer(live_client)
+    product = await create_product(live_client, curator_headers)
+    retailer = await create_retailer(live_client, curator_headers)
     listing = await create_listing(
         live_client,
+        curator_headers,
         product["id"],
         retailer["id"],
         external_id="dup-1",
@@ -284,6 +298,7 @@ async def test_listing_writes_invalidate_redis_cache(
     updated = await live_client.patch(
         f"/api/v1/listings/{listing_id}",
         json={"price": "80.00"},
+        headers=curator_headers,
     )
     assert updated.status_code == 200
     assert await redis_client.exists(list_key, search_key, product_key, item_key) == 0
@@ -300,6 +315,7 @@ async def test_listing_writes_invalidate_redis_cache(
             "url": "https://shop.example/dup",
             "price": "10.00",
         },
+        headers=curator_headers,
     )
     assert duplicate.status_code == 409
     assert await redis_client.exists(list_key, search_key, product_key) == 3
@@ -315,15 +331,16 @@ async def test_listing_writes_invalidate_redis_cache(
             "url": "https://shop.example/second",
             "price": "20.00",
         },
+        headers=curator_headers,
     )
     assert created.status_code == 201
     assert await redis_client.exists(list_key, search_key, product_key) == 0
 
 
 async def test_retailer_caching_and_invalidation(
-    live_client, live_cache, redis_client, session_factory
+    live_client, live_cache, redis_client, session_factory, curator_headers
 ):
-    retailer = await create_retailer(live_client)
+    retailer = await create_retailer(live_client, curator_headers)
     retailer_id = uuid.UUID(retailer["id"])
     list_key = (
         f"{live_cache.prefix}:{retailer_list(skip=0, limit=20, active_only=True)}"
@@ -344,6 +361,7 @@ async def test_retailer_caching_and_invalidation(
     updated = await live_client.patch(
         f"/api/v1/retailers/{retailer_id}",
         json={"name": "Api change"},
+        headers=curator_headers,
     )
     assert updated.status_code == 200
     assert await redis_client.exists(list_key) == 0
@@ -363,11 +381,15 @@ async def test_retailer_caching_and_invalidation(
     failed = await live_client.patch(
         f"/api/v1/retailers/{uuid.uuid4()}",
         json={"name": "Nope"},
+        headers=curator_headers,
     )
     assert failed.status_code == 404
     assert await redis_client.exists(list_key) == 1
 
-    deleted = await live_client.delete(f"/api/v1/retailers/{retailer_id}")
+    deleted = await live_client.delete(
+        f"/api/v1/retailers/{retailer_id}",
+        headers=curator_headers,
+    )
     assert deleted.status_code == 204
     assert await redis_client.exists(list_key) == 0
 
@@ -399,7 +421,7 @@ async def test_ttl_expiry_namespace_isolation_and_prefix_invalidation(redis_clie
                 await redis_client.unlink(*keys)
 
 
-async def test_redis_failure_after_startup_degrades_gracefully(client):
+async def test_redis_failure_after_startup_degrades_gracefully(client, curator_headers):
     # A real redis-py client pointed at a closed port models Redis dying after
     # startup: reads miss, writes/invalidation are swallowed, the API keeps working.
     broken_client = Redis.from_url(
@@ -416,7 +438,7 @@ async def test_redis_failure_after_startup_degrades_gracefully(client):
     app.dependency_overrides[get_cache] = lambda: broken_cache
 
     try:
-        product = await create_product(client, "Survives Redis outage")
+        product = await create_product(client, curator_headers, "Survives Redis outage")
 
         listed = await client.get("/api/v1/products/")
         assert listed.status_code == 200
@@ -425,6 +447,7 @@ async def test_redis_failure_after_startup_degrades_gracefully(client):
         updated = await client.patch(
             f"/api/v1/products/{product['id']}",
             json={"name": "Still works"},
+            headers=curator_headers,
         )
         assert updated.status_code == 200
 

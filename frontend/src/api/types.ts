@@ -291,6 +291,24 @@ export interface AgentRunRead {
   finished_at: string | null;
 }
 
+export interface AgentEvidenceRead {
+  tool_name: string;
+  tool_call_id: string | null;
+  ok: boolean;
+  arguments: Record<string, unknown> | null;
+  result: unknown;
+  error_code: string | null;
+}
+
+export interface AgentExecutionRead {
+  run_id: string;
+  status: string;
+  answer: string;
+  evidence: AgentEvidenceRead[];
+  product_ids: string[];
+  limitations: string[];
+}
+
 export type ValueState =
   | 'explicit'
   | 'extracted'

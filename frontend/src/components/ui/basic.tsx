@@ -441,10 +441,12 @@ export function Banner({
   message,
   tone = 'danger',
   onDismiss,
+  action,
 }: {
   message: string;
   tone?: 'danger' | 'success' | 'warning';
   onDismiss?: () => void;
+  action?: React.ReactNode;
 }) {
   const theme = useTheme();
   const bg =
@@ -471,6 +473,7 @@ export function Banner({
     <View style={[styles.banner, { backgroundColor: bg }]}>
       <Icon size={16} color={fg} strokeWidth={2} />
       <Text style={[styles.bannerText, { color: fg }]}>{message}</Text>
+      {action}
       {onDismiss ? (
         <Pressable
           onPress={onDismiss}

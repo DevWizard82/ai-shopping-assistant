@@ -17,10 +17,10 @@ Every feature in these documents carries one of these labels:
 | **Scaffolded** | Files, tables, dependencies or placeholder screens exist, but the feature does not work. |
 | **Planned** | Design or intent only; no implementation. |
 
-Examples of the distinction: LangGraph and OpenAI are installed but no agent
-workflow exists (**Scaffolded**); Redis is in Compose and caching works for three
-resources (**Implemented**, optional); the Expo app exists but has no API client
-(**Scaffolded**).
+Examples of the distinction: bounded read-only A5 agent execution via LangGraph
+and OpenAI is wired behind `AGENT_ENABLED=false` (**Implemented (MVP)**); Redis
+is in Compose and caching works for three resources (**Implemented**, optional);
+live customs rules and production retailer adapters are still absent (**Scaffolded**).
 
 ## Documents
 

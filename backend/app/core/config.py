@@ -18,6 +18,16 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     openai_api_key: str | None = None
+    openai_model: str | None = None
+    openai_timeout_seconds: float = Field(default=30.0, gt=0)
+    # Agent execution stays disabled until explicitly enabled by configuration.
+    agent_enabled: bool = False
+    agent_max_steps: int = Field(default=8, ge=1, le=50)
+    agent_total_timeout_seconds: float = Field(default=60.0, gt=0)
+    agent_max_concurrent_runs_per_user: int = Field(default=1, ge=1, le=20)
+    agent_rate_limit_requests: int = Field(default=10, ge=1, le=500)
+    agent_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    agent_max_input_chars: int = Field(default=4000, ge=100, le=50000)
     database_url: str
 
     jwt_secret_key: str = Field(min_length=32)

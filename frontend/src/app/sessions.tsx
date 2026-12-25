@@ -1,59 +1,33 @@
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
+  AlertCircle,
   Bot,
-  Calculator,
-  Check,
-  ExternalLink,
-  Heart,
-  ListChecks,
+  Clock3,
   MessageSquarePlus,
+  RefreshCw,
+  ShieldAlert,
   Sparkles,
-  Trash2,
-  Wrench,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   agentRunsApi,
-  listingsApi,
   productsApi,
-  retailersApi,
-  searchResultsApi,
   sessionsApi,
-  wishlistApi,
+  type AgentExecutionRead,
   type AgentRunRead,
-  type ListingRead,
   type ProductRead,
-  type RetailerRead,
-  type SearchResultRead,
   type ShoppingSessionRead,
-  type WishlistItemRead,
 } from '@/api';
+import { ApiError } from '@/api/client';
 import {
   AssistantMessage,
   ChainOfThought,
-  Confirmation,
   MessageThread,
-  Plan,
   PromptInput,
-  Reasoning,
-  Sources,
-  Suggestion,
-  Tool,
   UserMessage,
-  type AssistantMode,
   type ChainOfThoughtStep,
-  type PlanStep,
-  type SourceItem,
 } from '@/components/ai-elements';
 import {
   Badge,
@@ -61,1210 +35,475 @@ import {
   Button,
   Card,
   Divider,
-  Field,
+  EmptyState,
   LoadingState,
-  PriceText,
   ScreenShell,
   SectionTitle,
 } from '@/components/ui/basic';
-import { LandedCostForm } from '@/components/ui/landed-cost-form';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
-import { getProductImage, getShortModelName } from '@/lib/product-media';
+import { formatShortDate } from '@/lib/format';
 
-const STATUS_OPTIONS = ['pending', 'open', 'in_progress', 'completed'] as const;
-
-const SUGGESTED_PROMPTS = [
-  {
-    label: 'Best ANC headphones under 3,500 MAD',
-    query: 'Best wireless noise-cancelling headphones under 3500 MAD',
-    min: '',
-    max: '3500',
-  },
-  {
-    label: 'Quiet ergonomic mouse under 1,200 MAD',
-    query: 'Quiet ergonomic Bluetooth mouse under 1200 MAD',
-    min: '',
-    max: '1200',
-  },
-  {
-    label: '27-inch 4K USB-C monitor under 5,500 MAD',
-    query: '27-inch 4K IPS monitor with USB-C power delivery under 5500 MAD',
-    min: '',
-    max: '5500',
-  },
-  {
-    label: 'Compare best local deals in Morocco',
-    query: 'Compare the best tech deals currently tracked across Moroccan stores',
-    min: '',
-    max: '',
-  },
-] as const;
-
-const STOP_WORDS = new Set([
-  'the',
-  'for',
-  'and',
-  'with',
-  'under',
-  'over',
-  'best',
-  'find',
-  'show',
-  'compare',
-  'from',
-  'mad',
-  'morocco',
-  'moroccan',
-  'stores',
-  'deals',
-  'buy',
-  'want',
-  'need',
-  'looking',
-  'price',
-  'cheapest',
-  'good',
-  'currently',
-  'tracked',
-  'across',
-]);
-
-interface RankedOffer {
-  listing: ListingRead;
-  product: ProductRead | null;
-  retailer: RetailerRead | null;
-  score: number;
-  withinBudget: boolean;
-  reason: string;
-}
-
-interface ChatTurn {
+interface ExecutionTurn {
   id: string;
-  userText: string;
-  budgetLabel: string | null;
-  timestamp: string;
-  mode: AssistantMode;
-  assistantText: string;
-  reasoningSummary: string;
-  reasoningDetails: string;
-  durationLabel: string;
-  cotSteps: ChainOfThoughtStep[];
-  toolCall: {
-    name: string;
-    label: string;
-    inputSummary: string;
-    outputSummary: string;
-  };
-  planSteps: PlanStep[];
-  picks: RankedOffer[];
-  sources: SourceItem[];
-  confirmationState: 'pending' | 'approved' | 'denied';
-  sessionId?: string;
+  sessionId: string;
+  question: string;
+  runId?: string;
+  status: 'running' | 'completed' | 'failed';
+  answer: string;
+  evidence: AgentExecutionRead['evidence'];
+  productIds: string[];
+  limitations: string[];
+  error?: string;
+  createdAt: string;
 }
 
-function extractMaxBudgetFromText(text: string): number | null {
-  const match = text.match(
-    /(?:under|below|max|<=|less than)\s*(\d[\d\s,.]*)/i,
-  );
-  if (!match) return null;
-  const cleaned = match[1].replace(/[\s,]/g, '');
-  const num = Number(cleaned);
-  return Number.isFinite(num) && num > 0 ? num : null;
+const SUGGESTIONS = [
+  'Find a good smartphone under 3000 MAD with reliable delivery options.',
+  'Compare the best laptop offers and tell me which one looks safest to buy.',
+  'What is the landed cost estimate for my saved session and where is data missing?',
+];
+
+function statusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' | 'accent' {
+  if (status === 'completed') return 'success';
+  if (status === 'running' || status === 'pending') return 'warning';
+  if (status === 'failed' || status === 'cancelled') return 'danger';
+  return 'neutral';
 }
 
-function rankOffersForPrompt(
-  prompt: string,
-  listings: ListingRead[],
-  productMap: Map<string, ProductRead>,
-  retailerMap: Map<string, RetailerRead>,
-  budgetMin: number | null,
-  budgetMax: number | null,
-): RankedOffer[] {
-  const tokens = prompt
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+function evidenceLabel(name: string): string {
+  return name.replace(/_/g, ' ');
+}
 
-  // Deduplicate by product+retailer+price so identical seeded copies don't crowd the picks
-  const seen = new Set<string>();
-  const uniqueListings = listings.filter((l) => {
-    const key = `${l.product_id}:${l.retailer_id}:${l.price}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+function summarizeEvidence(item: AgentExecutionRead['evidence'][number]): {
+  title: string;
+  detail: string;
+  warnings: string[];
+  unavailable: string[];
+  estimate: boolean;
+} {
+  const warnings: string[] = [];
+  const unavailable: string[] = [];
+  let estimate = false;
+  let detail = item.ok ? 'Verified tool result.' : `Tool failed${item.error_code ? ` (${item.error_code})` : ''}.`;
+  const result = item.result as any;
 
-  const scored = uniqueListings.map((listing) => {
-    const product = productMap.get(listing.product_id) ?? null;
-    const retailer = retailerMap.get(listing.retailer_id) ?? null;
-    const haystack = [
-      listing.title,
-      listing.seller_name,
-      product?.name,
-      product?.brand,
-      product?.category,
-      product?.description,
-      retailer?.name,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    let hits = 0;
-    for (const token of tokens) {
-      if (haystack.includes(token)) hits += 1;
-    }
-
-    const priceNum = toNumber(listing.price) ?? 0;
-    const aboveMin = budgetMin === null || priceNum >= budgetMin;
-    const belowMax = budgetMax === null || priceNum <= budgetMax;
-    const withinBudget = aboveMin && belowMax;
-
-    const textScore =
-      tokens.length === 0 ? 0.85 : Math.min(1, hits / Math.max(1, Math.min(tokens.length, 3)));
-    const budgetBoost = withinBudget ? 0.15 : -0.1;
-    const stockBoost = listing.availability === 'in_stock' ? 0.05 : 0;
-    const score = Math.max(0.2, Math.min(0.99, textScore + budgetBoost + stockBoost));
-
-    const reason = withinBudget
-      ? budgetMax
-        ? `Fits your ${budgetMax.toLocaleString('en-US')} MAD cap`
-        : 'Lowest tracked price in Morocco'
-      : `Slightly above your ${budgetMax?.toLocaleString('en-US')} MAD target`;
-
-    return {
-      listing,
-      product,
-      retailer,
-      score,
-      withinBudget,
-      reason,
-      hits,
-      priceNum,
-    };
-  });
-
-  const matched =
-    tokens.length > 0 ? scored.filter((item) => item.hits > 0) : scored;
-  const pool = matched.length > 0 ? matched : scored;
-
-  pool.sort((a, b) => {
-    if (b.hits !== a.hits) return b.hits - a.hits;
-    if (a.withinBudget !== b.withinBudget) return a.withinBudget ? -1 : 1;
-    return a.priceNum - b.priceNum;
-  });
-
-  // Keep best offer per product first (up to 3 top picks)
-  const picks: RankedOffer[] = [];
-  const usedProducts = new Set<string>();
-  for (const item of pool) {
-    if (picks.length >= 3) break;
-    if (usedProducts.has(item.listing.product_id) && pool.length > 3) continue;
-    usedProducts.add(item.listing.product_id);
-    picks.push({
-      listing: item.listing,
-      product: item.product,
-      retailer: item.retailer,
-      score: item.score,
-      withinBudget: item.withinBudget,
-      reason: item.reason,
-    });
+  if (!item.ok) {
+    unavailable.push(item.error_code || 'tool_error');
+    return { title: evidenceLabel(item.tool_name), detail, warnings, unavailable, estimate };
   }
-  return picks;
+
+  if (item.tool_name === 'get_price_statistics' && result) {
+    const median = result.median?.amount ? `${result.median.amount} ${result.median.currency}` : null;
+    const count = result.count ?? 0;
+    detail = median ? `Median ${median} from ${count} observations.` : `No usable price history (${count} observations).`;
+    if (result.stale) warnings.push('Price history is stale.');
+    if (Array.isArray(result.limitations)) warnings.push(...result.limitations.map(String));
+    if (!median) unavailable.push('No median price available');
+  } else if (item.tool_name === 'compare_product_offers' && result) {
+    const offers = Array.isArray(result.offers) ? result.offers.length : 0;
+    detail = `Compared ${offers} offers in ${result.currency || 'target currency'}.`;
+    if (result.cheapest) detail += ` Cheapest: ${result.cheapest.amount} ${result.cheapest.currency}.`;
+    if (Array.isArray(result.excluded_offers) && result.excluded_offers.length > 0) {
+      warnings.push(`${result.excluded_offers.length} offer(s) excluded from comparison.`);
+    }
+  } else if (item.tool_name === 'evaluate_product_deal' && result) {
+    detail = `Verdict: ${String(result.verdict || 'unknown')}.`;
+    if (result.confidence) detail += ` Confidence: ${result.confidence}.`;
+    if (Array.isArray(result.limitations)) warnings.push(...result.limitations.map(String));
+    if (Array.isArray(result.warnings)) warnings.push(...result.warnings.map(String));
+    if (String(result.verdict) === 'insufficient_evidence') unavailable.push('Insufficient evidence');
+  } else if (item.tool_name === 'get_landed_cost_estimate' && result) {
+    estimate = true;
+    detail = `Stored landed-cost estimate: ${String(result.status || 'unknown')}.`;
+    if (result.total) detail += ` Total ${result.total.amount} ${result.total.currency}.`;
+    else unavailable.push('No total available');
+    if (Array.isArray(result.missing)) unavailable.push(...result.missing.map((m: any) => String(m.component || m.reason || 'missing data')));
+    if (Array.isArray(result.fx_errors)) warnings.push(...result.fx_errors.map((e: any) => String(e.reason || 'FX unavailable')));
+    if (result.customs_resolution?.status) warnings.push(`Customs: ${result.customs_resolution.status}.`);
+  } else if (item.tool_name === 'get_landed_cost_insight' && result) {
+    estimate = true;
+    detail = `Landed-cost insight: ${String(result.status || 'unknown')}.`;
+    if (result.absence_reason) unavailable.push(String(result.absence_reason));
+    if (Array.isArray(result.warnings)) warnings.push(...result.warnings.map((w: any) => String(w.detail || w.code || 'warning')));
+    if (result.difference_from_listing_price) {
+      detail += ` Difference ${result.difference_from_listing_price.amount} ${result.difference_from_listing_price.currency}.`;
+    }
+  } else if (item.tool_name === 'get_shopping_session' && result) {
+    detail = `Session: ${String(result.query || 'saved session')}.`;
+  } else if (item.tool_name === 'get_session_results' && result) {
+    const count = typeof result.count === 'number' ? result.count : Array.isArray(result.items) ? result.items.length : 0;
+    detail = `Stored session results: ${count}.`;
+    if (count === 0) unavailable.push('No stored results');
+  } else if (item.tool_name === 'get_shipping_profile' && result) {
+    detail = `Shipping profile: ${String(result.city || 'saved profile')}, ${String(result.country_code || '')}.`;
+  } else if ((item.tool_name === 'search_catalogue' || item.tool_name === 'search_listings') && result) {
+    const count = Array.isArray(result) ? result.length : Array.isArray(result.items) ? result.items.length : 0;
+    detail = `Found ${count} catalogue result(s).`;
+    if (count === 0) unavailable.push('No matching results');
+  } else if (item.tool_name === 'get_product_offers' && result) {
+    const count = Array.isArray(result.items) ? result.items.length : Number(result.total ?? 0);
+    detail = `Found ${count} offer(s).`;
+    if (count === 0) unavailable.push('No offers found');
+  } else if (item.tool_name === 'get_product' && result) {
+    detail = `Product: ${String(result.name || result.id || 'product')}.`;
+  } else if (item.tool_name === 'get_normalized_product' && result) {
+    detail = `Normalized product: ${String(result.name || result.id || 'product')}.`;
+  } else if (item.tool_name === 'match_products' && result) {
+    detail = `Match: ${String(result.relation || result.family?.outcome || 'result')}.`;
+  }
+
+  return { title: evidenceLabel(item.tool_name), detail, warnings, unavailable, estimate };
 }
 
 export default function SessionsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isAuthenticated, canManageCatalogue, apiBaseUrl } = useApp();
+  const { isAuthenticated, logout } = useApp();
 
-  // Live backend catalogue & session state
   const [sessions, setSessions] = useState<ShoppingSessionRead[]>([]);
+  const [runsBySession, setRunsBySession] = useState<Record<string, AgentRunRead[]>>({});
   const [products, setProducts] = useState<ProductRead[]>([]);
-  const [retailers, setRetailers] = useState<RetailerRead[]>([]);
-  const [listings, setListings] = useState<ListingRead[]>([]);
-  const [wishlist, setWishlist] = useState<WishlistItemRead[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  // Active chat state
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [prompt, setPrompt] = useState('');
   const [budgetMin, setBudgetMin] = useState('');
   const [budgetMax, setBudgetMax] = useState('');
   const [currency, setCurrency] = useState('MAD');
-  const [mode, setMode] = useState<AssistantMode>('deep');
+  const [turns, setTurns] = useState<ExecutionTurn[]>([]);
+  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [banner, setBanner] = useState<{ tone: 'success' | 'danger' | 'warning'; message: string } | null>(null);
+  const turnSeq = React.useRef(0);
 
-  // Inline Landed Cost Estimator inside chat
-  const [estimatingListingId, setEstimatingListingId] = useState<string | null>(
-    null,
+  const activeSession = useMemo(
+    () => sessions.find((session) => session.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
   );
-  const [savingWishlistId, setSavingWishlistId] = useState<string | null>(null);
+  const activeRuns = useMemo(
+    () => (activeSessionId ? runsBySession[activeSessionId] ?? [] : []),
+    [activeSessionId, runsBySession],
+  );
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
-  // Admin / Curator Workbench drawer
-  const [showStudioDrawer, setShowStudioDrawer] = useState(false);
-  const [sessionResults, setSessionResults] = useState<SearchResultRead[]>([]);
-  const [sessionRuns, setSessionRuns] = useState<AgentRunRead[]>([]);
-  const [loadingWorkbench, setLoadingWorkbench] = useState(false);
-  const [selectedListingId, setSelectedListingId] = useState('');
-  const [resultRank, setResultRank] = useState('1');
-  const [resultScore, setResultScore] = useState('0.92');
-  const [resultNotes, setResultNotes] = useState('');
-  const [agentName, setAgentName] = useState('shopping_concierge_agent');
-  const [studioBusy, setStudioBusy] = useState(false);
-
-  const [feedback, setFeedback] = useState<{
-    tone: 'success' | 'danger' | 'warning';
-    message: string;
-  } | null>(null);
-
-  const productMap = useMemo(
-    () => new Map(products.map((p) => [p.id, p])),
-    [products],
-  );
-  const retailerMap = useMemo(
-    () => new Map(retailers.map((r) => [r.id, r])),
-    [retailers],
-  );
-  const listingMap = useMemo(
-    () => new Map(listings.map((l) => [l.id, l])),
-    [listings],
-  );
-  const wishlistByProduct = useMemo(
-    () => new Map(wishlist.map((w) => [w.product_id, w])),
-    [wishlist],
-  );
-
-  const loadWorkspace = useCallback(async () => {
+  const loadSessions = useCallback(async () => {
+    if (!isAuthenticated) {
+      setSessions([]);
+      setRunsBySession({});
+      setTurns([]);
+      return;
+    }
     setLoading(true);
     try {
-      const [prods, rets, lists, sess, wl] = await Promise.all([
+      const [sessionRows, productRows] = await Promise.all([
+        sessionsApi.list(0, 30),
         productsApi.list(0, 100).catch(() => []),
-        retailersApi.list(0, 50, false).catch(() => []),
-        listingsApi.list(0, 100).catch(() => []),
-        isAuthenticated ? sessionsApi.list(0, 50).catch(() => []) : Promise.resolve([]),
-        isAuthenticated ? wishlistApi.list().catch(() => []) : Promise.resolve([]),
       ]);
-      setProducts(prods);
-      setRetailers(rets);
-      setListings(lists);
-      setSessions(sess);
-      setWishlist(wl);
-      if (lists.length > 0 && !selectedListingId) {
-        setSelectedListingId(lists[0].id);
+      setSessions(sessionRows);
+      setProducts(productRows);
+      if (!activeSessionId && sessionRows.length > 0) {
+        setActiveSessionId(sessionRows[0].id);
       }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        await logout();
+        return;
+      }
+      setBanner({ tone: 'danger', message: err instanceof Error ? err.message : 'Could not load Ask AI history.' });
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, selectedListingId]);
+  }, [activeSessionId, isAuthenticated, logout]);
+
+  const loadRuns = useCallback(async (sessionId: string) => {
+    if (!isAuthenticated) return;
+    try {
+      const runs = await agentRunsApi.bySession(sessionId);
+      setRunsBySession((prev) => ({ ...prev, [sessionId]: runs }));
+      const restored: ExecutionTurn[] = runs
+        .slice()
+        .reverse()
+        .map((run) => {
+          const output = (run.output_data ?? {}) as Record<string, unknown>;
+          const evidence = Array.isArray(output.evidence) ? (output.evidence as AgentExecutionRead['evidence']) : [];
+          const limitations = Array.isArray(output.limitations) ? output.limitations.map(String) : [];
+          const productIds = Array.isArray(output.product_ids) ? output.product_ids.map(String) : [];
+          const answer = typeof output.answer === 'string' && output.answer.trim()
+            ? output.answer
+            : run.status === 'failed'
+              ? (run.error_message || 'This run failed before producing an answer.')
+              : 'No final answer was returned.';
+          const input = (run.input_data ?? {}) as Record<string, unknown>;
+          const question = typeof input.query === 'string' && input.query.trim() ? input.query : 'Saved shopping question';
+          return {
+            id: run.id,
+            sessionId,
+            question,
+            runId: run.id,
+            status: (run.status as ExecutionTurn['status']) || 'failed',
+            answer,
+            evidence,
+            productIds,
+            limitations,
+            error: run.error_message ?? undefined,
+            createdAt: run.started_at || run.finished_at || new Date().toISOString(),
+          };
+        });
+      setTurns(restored);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        await logout();
+        return;
+      }
+      setBanner({ tone: 'danger', message: err instanceof Error ? err.message : 'Could not load session runs.' });
+    }
+  }, [isAuthenticated, logout]);
 
   useEffect(() => {
-    void loadWorkspace();
-  }, [loadWorkspace, apiBaseUrl]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial async load
+    void loadSessions();
+  }, [loadSessions]);
 
-  const loadSessionThread = useCallback(
-    async (session: ShoppingSessionRead) => {
-      setActiveSessionId(session.id);
-      setLoadingWorkbench(true);
-      setEstimatingListingId(null);
-      try {
-        const [resList, runList] = await Promise.all([
-          searchResultsApi.bySession(session.id).catch(() => []),
-          agentRunsApi.bySession(session.id).catch(() => []),
-        ]);
-        setSessionResults(resList);
-        setSessionRuns(runList);
+  const selectSession = useCallback((sessionId: string | null) => {
+    setActiveSessionId(sessionId);
+    if (sessionId) {
+      void loadRuns(sessionId);
+    } else {
+      setTurns([]);
+    }
+  }, [loadRuns]);
 
-        const picks: RankedOffer[] = resList
-          .map((r) => {
-            const listing = r.listing_id ? listingMap.get(r.listing_id) : null;
-            if (!listing) return null;
-            return {
-              listing,
-              product: productMap.get(listing.product_id) ?? null,
-              retailer: retailerMap.get(listing.retailer_id) ?? null,
-              score: r.relevance_score ?? 0.9,
-              withinBudget: true,
-              reason: r.notes || 'Saved match for this shopping brief',
-            };
-          })
-          .filter((x): x is RankedOffer => x !== null);
+  const startNewChat = () => {
+    selectSession(null);
+    setPrompt('');
+    setBanner(null);
+  };
 
-        const fallbackPicks =
-          picks.length > 0
-            ? picks
-            : rankOffersForPrompt(
-                session.query,
-                listings,
-                productMap,
-                retailerMap,
-                toNumber(session.budget_min),
-                toNumber(session.budget_max),
-              );
-
-        const top = fallbackPicks[0];
-        const sources: SourceItem[] = fallbackPicks.map((p) => ({
-          id: p.listing.id,
-          label: p.retailer?.name ?? p.listing.seller_name ?? 'Tracked store',
-          url: p.listing.url,
-          priceLabel: formatMoney(p.listing.price, p.listing.currency),
-        }));
-
-        const budgetLabel =
-          session.budget_min || session.budget_max
-            ? `${session.budget_min ?? '0'}–${session.budget_max ?? 'open'} ${session.currency}`
-            : null;
-
-        const restoredTurn: ChatTurn = {
-          id: `session-${session.id}`,
-          sessionId: session.id,
-          userText: session.query,
-          budgetLabel,
-          timestamp: formatShortDate(session.created_at),
-          mode: 'deep',
-          assistantText: top
-            ? `Here are the top matches for "${session.query}". Best current price is ${formatMoney(top.listing.price, top.listing.currency)} at ${top.retailer?.name ?? top.listing.seller_name ?? 'a verified store'}. You can add any pick to My List or run a full MAD customs & shipping estimate right below.`
-            : `Your shopping request "${session.query}" is saved. Once matching retail offers are tracked, they will appear right here.`,
-          reasoningSummary: `Restored saved session (${fallbackPicks.length} ${fallbackPicks.length === 1 ? 'match' : 'matches'})`,
-          reasoningDetails: `Loaded persisted shopping session created ${formatShortDate(session.created_at)} with ${resList.length} saved ranked results and ${runList.length} agent execution logs.`,
-          durationLabel: session.status.replace('_', ' '),
-          cotSteps: [
-            {
-              id: 's1',
-              label: 'Loaded shopping request & budget',
-              detail: budgetLabel ?? `Default currency: ${session.currency}`,
-              status: 'complete',
-            },
-            {
-              id: 's2',
-              label: 'Retrieved tracked offers & store prices',
-              detail: `${fallbackPicks.length} candidate offers ranked in ${session.currency}`,
-              status: 'complete',
-            },
-            {
-              id: 's3',
-              label: 'Landed-cost MAD calculator ready',
-              detail: 'Tap Estimate MAD cost on any offer to compute FX, customs & shipping',
-              status: 'complete',
-            },
-          ],
-          toolCall: {
-            name: 'shopping_sessions.restore',
-            label: 'Restored session & ranked offers',
-            inputSummary: `session_id=${session.id.slice(0, 8)}…`,
-            outputSummary: `${fallbackPicks.length} offers · ${runList.length} agent runs`,
-          },
-          planSteps: [
-            { id: 'p1', label: 'Parse budget & preferences', status: 'complete' },
-            { id: 'p2', label: 'Compare Moroccan & imported offers', status: 'complete' },
-            { id: 'p3', label: 'Estimate MAD customs & shipping', status: 'pending', detail: 'Optional per offer' },
-            { id: 'p4', label: 'Save final picks to My List', status: 'pending' },
-          ],
-          picks: fallbackPicks,
-          sources,
-          confirmationState:
-            top && wishlistByProduct.has(top.listing.product_id)
-              ? 'approved'
-              : 'pending',
-        };
-
-        setTurns([restoredTurn]);
-      } finally {
-        setLoadingWorkbench(false);
-      }
-    },
-    [listingMap, listings, productMap, retailerMap, wishlistByProduct],
-  );
-
-  const handleSendPrompt = async (override?: {
-    query: string;
-    min?: string;
-    max?: string;
-  }) => {
-    const rawQuery = (override?.query ?? prompt).trim();
-    if (rawQuery.length < 2 || sending) return;
-
-    const minStr = (override?.min ?? budgetMin).trim();
-    const maxStr = (override?.max ?? budgetMax).trim();
-    const inferredMax = !maxStr ? extractMaxBudgetFromText(rawQuery) : null;
-    const resolvedMax = maxStr
-      ? toNumber(maxStr)
-      : inferredMax;
-    const resolvedMin = minStr ? toNumber(minStr) : null;
-    const activeCurrency = (currency.trim() || 'MAD').toUpperCase();
-    const budgetLabel =
-      resolvedMin !== null || resolvedMax !== null
-        ? `${resolvedMin !== null ? resolvedMin.toLocaleString('en-US') : '0'}–${resolvedMax !== null ? resolvedMax.toLocaleString('en-US') : '∞'} ${activeCurrency}`
-        : null;
+  const handleSend = async (override?: string) => {
+    const question = (override ?? prompt).trim();
+    if (!question || sending) return;
+    if (!isAuthenticated) {
+      setBanner({ tone: 'warning', message: 'Sign in to ask ShopAI. Agent runs are owner-scoped.' });
+      router.push('/sign-in');
+      return;
+    }
 
     setSending(true);
-    setFeedback(null);
+    setBanner(null);
+    turnSeq.current += 1;
+    const localId = `local-${turnSeq.current}`;
+    const now = new Date().toISOString();
+    const optimistic: ExecutionTurn = {
+      id: localId,
+      sessionId: activeSessionId ?? 'pending',
+      question,
+      status: 'running',
+      answer: 'ShopAI is checking saved catalogue, pricing and landed-cost data...',
+      evidence: [],
+      productIds: [],
+      limitations: [],
+      createdAt: now,
+    };
+    setTurns((prev) => [...prev, optimistic]);
     setPrompt('');
-    const started = Date.now();
 
     try {
-      // 1. Live search against backend listings (with full catalogue fallback)
-      const searchTerms = rawQuery
-        .replace(/[^a-zA-Z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 3 && !STOP_WORDS.has(w.toLowerCase()));
-      const primaryKeyword = searchTerms[0] ?? rawQuery.slice(0, 24);
-
-      const [liveSearch, freshListings] = await Promise.all([
-        listingsApi.search(primaryKeyword, 30).catch(() => []),
-        listings.length > 0
-          ? Promise.resolve(listings)
-          : listingsApi.list(0, 100).catch(() => []),
-      ]);
-
-      const combinedListings =
-        liveSearch.length > 0
-          ? [...liveSearch, ...freshListings]
-          : freshListings;
-
-      const picks = rankOffersForPrompt(
-        rawQuery,
-        combinedListings,
-        productMap,
-        retailerMap,
-        resolvedMin,
-        resolvedMax,
-      );
-
-      // 2. Persist real ShoppingSession + SearchResults + AgentRun when authenticated
-      let persistedSessionId = activeSessionId;
-      if (isAuthenticated) {
-        if (!persistedSessionId) {
-          const created = await sessionsApi.create({
-            query: rawQuery,
-            budget_min: resolvedMin !== null ? String(resolvedMin) : null,
-            budget_max: resolvedMax !== null ? String(resolvedMax) : null,
-            currency: activeCurrency,
-            preferences: { mode, source: 'ai_elements_chat' },
-          });
-          persistedSessionId = created.id;
-          setActiveSessionId(created.id);
-          setSessions((prev) => [created, ...prev]);
-        }
-
-        // Persist top ranked matches & agent execution telemetry
-        if (persistedSessionId) {
-          await Promise.all(
-            picks.slice(0, 3).map((pick, idx) =>
-              searchResultsApi
-                .create({
-                  session_id: persistedSessionId!,
-                  listing_id: pick.listing.id,
-                  rank: idx + 1,
-                  relevance_score: Number(pick.score.toFixed(2)),
-                  notes: pick.reason,
-                  captured_price: pick.listing.price,
-                  captured_currency: pick.listing.currency,
-                })
-                .catch(() => undefined),
-            ),
-          );
-
-          const run = await agentRunsApi
-            .create({
-              session_id: persistedSessionId,
-              agent_name:
-                mode === 'deep'
-                  ? 'shopai_deep_mad_agent'
-                  : 'shopai_quick_compare',
-              input_data: {
-                query: rawQuery,
-                budget_max: resolvedMax,
-                currency: activeCurrency,
-              },
-            })
-            .catch(() => null);
-
-          if (run) {
-            await agentRunsApi
-              .updateExecution(run.id, {
-                status: 'completed',
-                output_data: {
-                  matched_count: picks.length,
-                  top_listing_id: picks[0]?.listing.id ?? null,
-                },
-                model_name: mode === 'deep' ? 'ShopAI Deep MAD' : 'ShopAI Fast',
-                finished_at: new Date().toISOString(),
-              })
-              .catch(() => undefined);
-          }
-
-          await sessionsApi
-            .updateStatus(persistedSessionId, 'completed')
-            .catch(() => undefined);
-        }
+      let sessionId = activeSessionId;
+      if (!sessionId) {
+        const session = await sessionsApi.create({
+          query: question,
+          budget_min: budgetMin.trim() || null,
+          budget_max: budgetMax.trim() || null,
+          currency: currency.trim() || 'MAD',
+          preferences: { source: 'ask_ai' },
+        });
+        sessionId = session.id;
+        setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
+        setActiveSessionId(session.id);
       }
 
-      const elapsedSec = Math.max(0.2, (Date.now() - started) / 1000).toFixed(1);
-      const top = picks[0];
-      const second = picks[1];
-      let savingsNote = '';
-      if (top && second) {
-        const p1 = toNumber(top.listing.price);
-        const p2 = toNumber(second.listing.price);
-        if (p1 !== null && p2 !== null && p2 > p1) {
-          savingsNote = ` — saving ${formatMoney(p2 - p1, top.listing.currency)} vs. the next store`;
-        }
-      }
-
-      const assistantText = top
-        ? `I compared ${combinedListings.length} tracked offers for "${rawQuery}". The standout pick is ${top.product?.name ?? top.listing.title} at ${formatMoney(top.listing.price, top.listing.currency)} from ${top.retailer?.name ?? top.listing.seller_name ?? 'a tracked store'}${savingsNote}. Tap "Estimate MAD cost" on any card to include shipping, FX, and Moroccan customs.`
-        : `I searched the tracked catalogue for "${rawQuery}" and didn't find a direct store listing yet. Try a broader product keyword or check Explore Deals for newly added items.`;
-
-      const sources: SourceItem[] = picks.map((p) => ({
-        id: p.listing.id,
-        label: p.retailer?.name ?? p.listing.seller_name ?? 'Tracked store',
-        url: p.listing.url,
-        priceLabel: formatMoney(p.listing.price, p.listing.currency),
-      }));
-
-      const nextTurn: ChatTurn = {
-        id: `turn-${Date.now()}`,
-        sessionId: persistedSessionId ?? undefined,
-        userText: rawQuery,
-        budgetLabel,
-        timestamp: 'Just now',
-        mode,
-        assistantText,
-        reasoningSummary: `Thought for ${elapsedSec}s · Ranked ${picks.length} best ${picks.length === 1 ? 'pick' : 'picks'}`,
-        reasoningDetails:
-          mode === 'deep'
-            ? `Extracted keywords (${searchTerms.slice(0, 4).join(', ') || 'all deals'}) and ${budgetLabel ? `target budget ${budgetLabel}` : 'open MAD budget'}. Queried live listings, deduplicated competing retailers, prioritized in-stock offers within budget, and prepared the Moroccan landed-cost estimator for each result.`
-            : `Matched "${primaryKeyword}" against live tracked listings and sorted by lowest available price in ${activeCurrency}.`,
-        durationLabel: `${elapsedSec}s`,
-        cotSteps: [
-          {
-            id: 'c1',
-            label: 'Understood shopping request',
-            detail: budgetLabel
-              ? `Target budget: ${budgetLabel}`
-              : `Searching across all price ranges (${activeCurrency})`,
-            status: 'complete',
-          },
-          {
-            id: 'c2',
-            label: 'Queried live Moroccan & imported listings',
-            detail: `Scanned ${combinedListings.length} listings across ${retailers.length} tracked retailers`,
-            status: 'complete',
-            badge: `${picks.length} matched`,
-          },
-          {
-            id: 'c3',
-            label: isAuthenticated
-              ? 'Saved brief & ranked matches to your history'
-              : 'Prepared live comparison (guest preview)',
-            detail: isAuthenticated
-              ? 'Synced to PostgreSQL / FastAPI session history'
-              : 'Sign in anytime to save chats, list items, and MAD estimates',
-            status: 'complete',
-          },
-        ],
-        toolCall: {
-          name: 'listings.search + sessions.persist',
-          label: 'Catalogue search & offer ranking',
-          inputSummary: `q="${primaryKeyword}"${resolvedMax ? ` · max=${resolvedMax} ${activeCurrency}` : ''}`,
-          outputSummary: `${picks.length} top picks · lowest ${top ? formatMoney(top.listing.price, top.listing.currency) : 'n/a'}`,
-        },
-        planSteps: [
-          { id: 'p1', label: 'Analyze request & MAD budget', status: 'complete' },
-          { id: 'p2', label: 'Compare live store offers', status: 'complete' },
-          {
-            id: 'p3',
-            label: 'Calculate landed cost in MAD (customs + FX)',
-            status: 'pending',
-            detail: 'Tap Estimate MAD cost on any pick below',
-          },
-          {
-            id: 'p4',
-            label: 'Add winner to My List',
-            status:
-              top && wishlistByProduct.has(top.listing.product_id)
-                ? 'complete'
-                : 'pending',
-          },
-        ],
-        picks,
-        sources,
-        confirmationState:
-          top && wishlistByProduct.has(top.listing.product_id)
-            ? 'approved'
-            : 'pending',
-      };
-
-      setTurns((prev) => [...prev, nextTurn]);
-      if (isAuthenticated) {
-        void loadWorkspace();
-      }
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Could not complete your shopping request.',
+      const run = await agentRunsApi.create({
+        session_id: sessionId,
+        agent_name: 'shopping-assistant',
+        input_data: { query: question },
       });
+      setTurns((prev) => prev.map((t) => (t.id === localId ? { ...t, sessionId: sessionId!, runId: run.id } : t)));
+
+      const result = await agentRunsApi.execute(run.id);
+      const completed: ExecutionTurn = {
+        id: run.id,
+        sessionId: sessionId!,
+        question,
+        runId: run.id,
+        status: 'completed',
+        answer: result.answer,
+        evidence: result.evidence || [],
+        productIds: result.product_ids || [],
+        limitations: result.limitations || [],
+        createdAt: new Date().toISOString(),
+      };
+      setTurns((prev) => prev.map((t) => (t.id === localId ? completed : t)));
+      await loadRuns(sessionId!);
+      await loadSessions();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        await logout();
+        return;
+      }
+      let message = err instanceof Error ? err.message : 'Agent execution failed.';
+      if (err instanceof ApiError) {
+        if (err.status === 503) message = 'Ask AI is currently unavailable. The agent is disabled or not configured.';
+        if (err.status === 504) message = 'The agent took too long to answer. Try a narrower question.';
+        if (err.status === 429) message = err.message || 'Too many agent requests. Please wait and retry.';
+        if (err.status === 409) message = 'This run could not be started. It may already be running or completed.';
+      }
+      setTurns((prev) => prev.map((t) => (t.id === localId ? { ...t, status: 'failed', answer: 'I could not complete this request.', error: message } : t)));
+      setBanner({ tone: 'danger', message });
     } finally {
       setSending(false);
     }
   };
 
-  const handleAddPickToList = async (
-    productId: string,
-    turnId?: string,
-  ) => {
-    if (!isAuthenticated) {
-      setFeedback({
-        tone: 'warning',
-        message: 'Sign in on Profile to save items to My List.',
-      });
-      return;
-    }
-    if (wishlistByProduct.has(productId)) {
-      setFeedback({ tone: 'success', message: 'Already on My List.' });
-      return;
-    }
-    setSavingWishlistId(productId);
-    setFeedback(null);
-    try {
-      const created = await wishlistApi.add({ product_id: productId });
-      setWishlist((prev) => [...prev, created]);
-      if (turnId) {
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.id === turnId
-              ? {
-                  ...t,
-                  confirmationState: 'approved',
-                  planSteps: t.planSteps.map((s) =>
-                    s.id === 'p4' ? { ...s, status: 'complete' } : s,
-                  ),
-                }
-              : t,
-          ),
-        );
-      }
-      setFeedback({ tone: 'success', message: 'Added to My List.' });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not save to list',
-      });
-    } finally {
-      setSavingWishlistId(null);
-    }
-  };
-
-  const handleStartNewChat = () => {
-    setActiveSessionId(null);
-    setTurns([]);
-    setEstimatingListingId(null);
-    setSessionResults([]);
-    setSessionRuns([]);
-  };
-
-  const handleDeleteActiveSession = async (sessionId: string) => {
-    setFeedback(null);
-    try {
-      await sessionsApi.remove(sessionId);
-      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      if (activeSessionId === sessionId) {
-        handleStartNewChat();
-      }
-      setFeedback({ tone: 'success', message: 'Conversation removed.' });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message:
-          err instanceof Error ? err.message : 'Could not delete conversation',
-      });
-    }
-  };
-
-  // Admin / Curator Workbench actions (preserved 100%)
-  const activeSession = useMemo(
-    () => sessions.find((s) => s.id === activeSessionId) ?? null,
-    [sessions, activeSessionId],
-  );
-
-  const handleUpdateSessionStatus = async (
-    sessionId: string,
-    nextStatus: string,
-  ) => {
-    setStudioBusy(true);
-    try {
-      const updated = await sessionsApi.updateStatus(sessionId, nextStatus);
-      setSessions((prev) =>
-        prev.map((s) => (s.id === sessionId ? updated : s)),
-      );
-      setFeedback({
-        tone: 'success',
-        message: `Session status updated to ${nextStatus}.`,
-      });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not update status',
-      });
-    } finally {
-      setStudioBusy(false);
-    }
-  };
-
-  const handleManualAttachResult = async () => {
-    if (!activeSessionId) return;
-    const rankNum = Number.parseInt(resultRank, 10);
-    const scoreNum = resultScore.trim() ? Number.parseFloat(resultScore) : null;
-    if (!Number.isFinite(rankNum) || rankNum < 1) {
-      setFeedback({ tone: 'danger', message: 'Rank must be >= 1.' });
-      return;
-    }
-    const listing = listings.find((l) => l.id === selectedListingId);
-    setStudioBusy(true);
-    try {
-      await searchResultsApi.create({
-        session_id: activeSessionId,
-        listing_id: listing?.id ?? null,
-        rank: rankNum,
-        relevance_score: Number.isFinite(scoreNum ?? NaN) ? scoreNum : null,
-        notes: resultNotes.trim() || null,
-        captured_price: listing?.price ?? null,
-        captured_currency: listing?.currency ?? null,
-      });
-      setResultNotes('');
-      setResultRank(String(rankNum + 1));
-      if (activeSession) await loadSessionThread(activeSession);
-      setFeedback({ tone: 'success', message: 'Ranked offer attached.' });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not attach offer',
-      });
-    } finally {
-      setStudioBusy(false);
-    }
-  };
-
-  const handleManualAgentRun = async () => {
-    if (!activeSessionId || agentName.trim().length < 2) return;
-    setStudioBusy(true);
-    try {
-      await agentRunsApi.create({
-        session_id: activeSessionId,
-        agent_name: agentName.trim(),
-        input_data: { source: 'admin_studio' },
-      });
-      if (activeSession) await loadSessionThread(activeSession);
-      setFeedback({ tone: 'success', message: 'Agent run logged.' });
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not log run',
-      });
-    } finally {
-      setStudioBusy(false);
-    }
+  const retryTurn = async (turn: ExecutionTurn) => {
+    if (sending) return;
+    setPrompt(turn.question);
+    await handleSend(turn.question);
   };
 
   return (
     <ScreenShell
       title="Ask ShopAI"
-      subtitle="Agentic shopping chat — compare Moroccan & imported prices, trace every step, and estimate MAD landed costs"
+      subtitle="Real agent runs over saved catalogue, pricing and landed-cost data"
       refreshing={loading}
-      onRefresh={() => void loadWorkspace()}
+      onRefresh={() => void loadSessions()}
       rightAction={
-        <View style={styles.headerActions}>
-          {turns.length > 0 ? (
-            <Button
-              label="New chat"
-              variant="secondary"
-              size="sm"
-              icon={
-                <MessageSquarePlus
-                  size={13}
-                  color={theme.ink}
-                  strokeWidth={2}
-                />
-              }
-              onPress={handleStartNewChat}
-            />
-          ) : null}
-          {canManageCatalogue && activeSession ? (
-            <Button
-              label={showStudioDrawer ? 'Hide Studio' : 'Studio'}
-              variant={showStudioDrawer ? 'primary' : 'ghost'}
-              size="sm"
-              icon={
-                <Wrench
-                  size={13}
-                  color={showStudioDrawer ? theme.ctaText : theme.ink}
-                  strokeWidth={2}
-                />
-              }
-              onPress={() => setShowStudioDrawer((v) => !v)}
-            />
-          ) : null}
-        </View>
-      }>
-      {feedback ? (
-        <Banner
-          tone={feedback.tone}
-          message={feedback.message}
-          onDismiss={() => setFeedback(null)}
+        <Button
+          label="New chat"
+          variant="secondary"
+          size="sm"
+          icon={<MessageSquarePlus size={13} color={theme.ink} strokeWidth={2} />}
+          onPress={startNewChat}
         />
+      }
+    >
+      {banner ? <Banner tone={banner.tone} message={banner.message} onDismiss={() => setBanner(null)} /> : null}
+
+      {!isAuthenticated ? (
+        <Card variant="warm" padding="md">
+          <SectionTitle title="Sign in required" subtitle="Ask AI uses owner-scoped sessions, runs and landed-cost records." />
+          <Text style={[styles.body, { color: theme.inkSecondary }]}>You can browse the app as a guest, but agent execution needs a signed-in account so results stay private.</Text>
+          <View style={styles.row}>
+            <Button label="Sign in" onPress={() => router.push('/sign-in')} />
+            <Button label="Create account" variant="secondary" onPress={() => router.push('/sign-up')} />
+          </View>
+        </Card>
       ) : null}
 
-      {/* Saved Thread Switcher Strip */}
       {isAuthenticated && sessions.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.threadStrip}>
-          <Pressable
-            onPress={handleStartNewChat}
-            style={[
-              styles.threadChip,
-              {
-                backgroundColor: !activeSessionId
-                  ? theme.ctaBg
-                  : theme.surface,
-                borderColor: !activeSessionId ? theme.ctaBg : theme.border,
-              },
-            ]}>
-            <MessageSquarePlus
-              size={13}
-              color={!activeSessionId ? theme.ctaText : theme.primary}
-              strokeWidth={2}
-            />
-            <Text
-              style={[
-                styles.threadChipText,
-                { color: !activeSessionId ? theme.ctaText : theme.ink },
-              ]}>
-              New chat
-            </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.threadStrip}>
+          <Pressable onPress={startNewChat} style={[styles.threadChip, { backgroundColor: !activeSessionId ? theme.ctaBg : theme.surface, borderColor: !activeSessionId ? theme.ctaBg : theme.border }]}>
+            <Text style={[styles.threadChipText, { color: !activeSessionId ? theme.ctaText : theme.ink }]}>New chat</Text>
           </Pressable>
-
-          {sessions.slice(0, 10).map((s) => {
-            const active = activeSessionId === s.id;
+          {sessions.slice(0, 12).map((session) => {
+            const active = activeSessionId === session.id;
             return (
-              <Pressable
-                key={s.id}
-                onPress={() => void loadSessionThread(s)}
-                style={[
-                  styles.threadChip,
-                  {
-                    backgroundColor: active ? theme.ctaBg : theme.surface,
-                    borderColor: active ? theme.ctaBg : theme.border,
-                  },
-                ]}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.threadChipText,
-                    { color: active ? theme.ctaText : theme.inkBody },
-                  ]}>
-                  {s.query}
-                </Text>
+              <Pressable key={session.id} onPress={() => selectSession(session.id)} style={[styles.threadChip, { backgroundColor: active ? theme.ctaBg : theme.surface, borderColor: active ? theme.ctaBg : theme.border }]}>
+                <Text numberOfLines={1} style={[styles.threadChipText, { color: active ? theme.ctaText : theme.inkBody }]}>{session.query}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
       ) : null}
 
-      {/* Empty Welcome State with AI Element Suggestions */}
+      {activeSession ? (
+        <Card variant="warm" padding="sm">
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.meta, { color: theme.inkSecondary }]}>Current session</Text>
+              <Text style={[styles.sessionTitle, { color: theme.ink }]} numberOfLines={2}>{activeSession.query}</Text>
+            </View>
+            <Badge label={activeSession.status} tone={statusTone(activeSession.status)} />
+          </View>
+          <Text style={[styles.meta, { color: theme.inkTertiary }]}>New questions in this session create new agent runs. Prior completed answers are included as server-validated context.</Text>
+        </Card>
+      ) : null}
+
       {turns.length === 0 ? (
         <Card variant="elevated" padding="lg">
           <View style={styles.emptyHero}>
-            <View
-              style={[
-                styles.heroBadgeIcon,
-                { backgroundColor: theme.surfaceSubtle },
-              ]}>
+            <View style={[styles.heroBadgeIcon, { backgroundColor: theme.surfaceSubtle }]}>
               <Sparkles size={22} color={theme.primary} strokeWidth={1.9} />
             </View>
-            <Text style={[styles.emptyHeroTitle, { color: theme.ink }]}>
-              What are we shopping for today?
-            </Text>
-            <Text
-              style={[styles.emptyHeroSub, { color: theme.inkSecondary }]}>
-              Ask naturally with your MAD budget. ShopAI searches tracked
-              Moroccan retailers, shows its reasoning & sources, and lets you
-              calculate full customs + FX landed costs inline.
-            </Text>
+            <Text style={[styles.emptyHeroTitle, { color: theme.ink }]}>Ask a real shopping question</Text>
+            <Text style={[styles.emptyHeroSub, { color: theme.inkSecondary }]}>ShopAI uses server-side tools to read catalogue data, price history, and your saved sessions/landed-cost estimates. It never calculates taxes or FX itself.</Text>
           </View>
-
           <View style={styles.suggestionGrid}>
-            {SUGGESTED_PROMPTS.map((item) => (
-              <Suggestion
-                key={item.label}
-                label={item.label}
-                onPress={() =>
-                  void handleSendPrompt({
-                    query: item.query,
-                    min: item.min,
-                    max: item.max,
-                  })
-                }
-              />
+            {SUGGESTIONS.map((item) => (
+              <Pressable key={item} onPress={() => void handleSend(item)} style={[styles.suggestion, { borderColor: theme.border, backgroundColor: theme.surfaceSubtle }]}>
+                <Text style={[styles.suggestionText, { color: theme.inkBody }]}>{item}</Text>
+              </Pressable>
             ))}
           </View>
-
-          {!isAuthenticated ? (
-            <View
-              style={[
-                styles.guestNote,
-                {
-                  backgroundColor: theme.surfaceSubtle,
-                  borderColor: theme.borderLight,
-                },
-              ]}>
-              <Text style={[styles.guestText, { color: theme.inkSecondary }]}>
-                Browsing as guest — you can chat right away, or sign in to save
-                conversations, list items, and MAD estimates.
-              </Text>
-              <Button
-                label="Sign in"
-                size="sm"
-                variant="secondary"
-                onPress={() => router.push('/sign-in')}
-              />
-            </View>
-          ) : null}
         </Card>
       ) : (
         <MessageThread>
           {turns.map((turn) => {
-            const topPick = turn.picks[0] ?? null;
+            const steps: ChainOfThoughtStep[] = turn.evidence.length > 0
+              ? turn.evidence.map((item, index) => ({
+                  id: `${turn.id}-${index}`,
+                  label: evidenceLabel(item.tool_name),
+                  detail: summarizeEvidence(item).detail,
+                  status: item.ok ? 'complete' : 'error',
+                }))
+              : [{ id: `${turn.id}-pending`, label: turn.status === 'running' ? 'Running agent' : 'No tool evidence', detail: turn.status === 'running' ? 'Waiting for the backend execution result.' : 'This run returned no tool evidence.', status: turn.status === 'running' ? 'running' : 'pending' }];
             return (
               <View key={turn.id} style={styles.turnBlock}>
-                <UserMessage
-                  text={turn.userText}
-                  budgetLabel={turn.budgetLabel}
-                  timestamp={turn.timestamp}
-                />
-
-                <AssistantMessage
-                  modelLabel={
-                    turn.mode === 'deep' ? 'Deep MAD Research' : 'Quick Compare'
-                  }
-                  text={turn.assistantText}>
-                  {/* AI Elements: Chain of Thought, Reasoning, Tool, Plan */}
-                  <ChainOfThought
-                    summary={`Agent trace · ${turn.durationLabel}`}
-                    steps={turn.cotSteps}
-                    status="complete"
-                  />
-
-                  {turn.mode === 'deep' ? (
-                    <Reasoning
-                      summary={turn.reasoningSummary}
-                      durationLabel={turn.durationLabel}
-                      details={turn.reasoningDetails}
-                    />
+                <UserMessage text={turn.question} timestamp={formatShortDate(turn.createdAt)} />
+                <AssistantMessage modelLabel={turn.status === 'completed' ? 'Verified run' : turn.status} text={turn.answer}>
+                  <ChainOfThought summary={turn.status === 'running' ? 'Agent is working' : `Execution ${turn.status}`} steps={steps} status={turn.status === 'failed' ? 'error' : turn.status === 'running' ? 'running' : 'complete'} />
+                  {turn.error ? (
+                    <View style={[styles.errorBox, { borderColor: theme.crimson, backgroundColor: theme.surfaceSubtle }]}>
+                      <View style={styles.row}><AlertCircle size={14} color={theme.crimson} strokeWidth={2} /><Text style={[styles.errorText, { color: theme.crimson }]}>{turn.error}</Text></View>
+                      <Button label="Retry" size="sm" variant="secondary" icon={<RefreshCw size={12} color={theme.ink} strokeWidth={2} />} onPress={() => void retryTurn(turn)} disabled={sending} />
+                    </View>
                   ) : null}
 
-                  <Tool
-                    name={turn.toolCall.name}
-                    label={turn.toolCall.label}
-                    inputSummary={turn.toolCall.inputSummary}
-                    outputSummary={turn.toolCall.outputSummary}
-                  />
+                  {turn.productIds.length > 0 ? (
+                    <View style={styles.sectionGap}>
+                      <Text style={[styles.sectionLabel, { color: theme.ink }]}>Product references</Text>
+                      <View style={styles.wrapRow}>
+                        {turn.productIds.map((id) => {
+                          const product = productMap.get(id);
+                          return <Badge key={id} label={product?.name ? `${product.name}` : `Product ${id.slice(0, 8)}`} tone="accent" />;
+                        })}
+                      </View>
+                    </View>
+                  ) : null}
 
-                  <Plan title="Shopping checklist" steps={turn.planSteps} />
-
-                  {/* Ranked ShopAI Pick Cards */}
-                  {turn.picks.length > 0 ? (
-                    <View style={styles.picksStack}>
-                      {turn.picks.map((pick, idx) => {
-                        const saved = wishlistByProduct.has(
-                          pick.listing.product_id,
-                        );
-                        const estimating =
-                          estimatingListingId === pick.listing.id;
-                        const storeName =
-                          pick.retailer?.name ??
-                          pick.listing.seller_name ??
-                          'Tracked store';
+                  {turn.evidence.length > 0 ? (
+                    <View style={styles.sectionGap}>
+                      <Text style={[styles.sectionLabel, { color: theme.ink }]}>Evidence</Text>
+                      {turn.evidence.map((item, index) => {
+                        const summary = summarizeEvidence(item);
                         return (
-                          <View
-                            key={pick.listing.id}
-                            style={[
-                              styles.pickCard,
-                              {
-                                backgroundColor: theme.surfaceSubtle,
-                                borderColor:
-                                  idx === 0
-                                    ? theme.primary
-                                    : theme.borderLight,
-                              },
-                            ]}>
-                            <View style={styles.pickTop}>
-                              <View
-                                style={[
-                                  styles.pickThumb,
-                                  { backgroundColor: theme.surface },
-                                ]}>
-                                <Image
-                                  source={getProductImage(pick.product)}
-                                  style={styles.pickImg}
-                                  contentFit="cover"
-                                  transition={160}
-                                />
-                              </View>
-                              <View style={styles.pickInfo}>
-                                <View style={styles.pickTagRow}>
-                                  {idx === 0 ? (
-                                    <Badge label="Top pick" tone="success" />
-                                  ) : (
-                                    <Badge label={`Option #${idx + 1}`} />
-                                  )}
-                                  <Badge label={storeName} variant="border" />
-                                </View>
-                                <Text
-                                  numberOfLines={2}
-                                  style={[
-                                    styles.pickTitle,
-                                    { color: theme.ink },
-                                  ]}>
-                                  {pick.product
-                                    ? getShortModelName(pick.product)
-                                    : pick.listing.title}
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.pickReason,
-                                    { color: theme.inkSecondary },
-                                  ]}>
-                                  {pick.reason}
-                                </Text>
-                                <PriceText size="md">
-                                  {formatMoney(
-                                    pick.listing.price,
-                                    pick.listing.currency,
-                                  )}
-                                </PriceText>
-                              </View>
+                          <View key={`${turn.id}-ev-${index}`} style={[styles.evidenceCard, { borderColor: theme.borderLight, backgroundColor: theme.surfaceSubtle }]}>
+                            <View style={styles.rowBetween}>
+                              <Text style={[styles.evidenceTitle, { color: theme.ink }]}>{summary.title}</Text>
+                              <Badge label={item.ok ? 'verified tool result' : 'tool error'} tone={item.ok ? 'success' : 'danger'} />
                             </View>
-
-                            <View style={styles.pickActions}>
-                              <Button
-                                label={saved ? 'On My List' : 'Add to My List'}
-                                size="sm"
-                                variant={saved ? 'secondary' : 'primary'}
-                                loading={
-                                  savingWishlistId === pick.listing.product_id
-                                }
-                                icon={
-                                  saved ? (
-                                    <Check
-                                      size={13}
-                                      color={theme.emerald}
-                                      strokeWidth={2.2}
-                                    />
-                                  ) : (
-                                    <Heart
-                                      size={13}
-                                      color={theme.ctaText}
-                                      strokeWidth={2}
-                                    />
-                                  )
-                                }
-                                onPress={() =>
-                                  void handleAddPickToList(
-                                    pick.listing.product_id,
-                                    turn.id,
-                                  )
-                                }
-                              />
-
-                              {isAuthenticated ? (
-                                <Button
-                                  label={
-                                    estimating
-                                      ? 'Hide estimator'
-                                      : 'Estimate MAD cost'
-                                  }
-                                  size="sm"
-                                  variant="secondary"
-                                  icon={
-                                    <Calculator
-                                      size={13}
-                                      color={theme.primary}
-                                      strokeWidth={2}
-                                    />
-                                  }
-                                  onPress={() =>
-                                    setEstimatingListingId((cur) =>
-                                      cur === pick.listing.id
-                                        ? null
-                                        : pick.listing.id,
-                                    )
-                                  }
-                                />
-                              ) : null}
-
-                              <Button
-                                label="Store"
-                                size="sm"
-                                variant="ghost"
-                                icon={
-                                  <ExternalLink
-                                    size={12}
-                                    color={theme.ink}
-                                    strokeWidth={2}
-                                  />
-                                }
-                                onPress={() =>
-                                  void Linking.openURL(pick.listing.url)
-                                }
-                              />
+                            <Text style={[styles.body, { color: theme.inkSecondary }]}>{summary.detail}</Text>
+                            <View style={styles.wrapRow}>
+                              {summary.estimate ? <Badge label="estimate" tone="warning" /> : <Badge label="stored/calculated" tone="neutral" />}
+                              {summary.unavailable.map((u, i) => <Badge key={`${u}-${i}`} label={u} tone="warning" />)}
                             </View>
-
-                            {estimating ? (
-                              <View
-                                style={[
-                                  styles.estimatorWrap,
-                                  {
-                                    backgroundColor: theme.surface,
-                                    borderColor: theme.border,
-                                  },
-                                ]}>
-                                <LandedCostForm
-                                  key={pick.listing.id}
-                                  listing={pick.listing}
-                                  onCreated={() => {
-                                    setTurns((prev) =>
-                                      prev.map((t) =>
-                                        t.id === turn.id
-                                          ? {
-                                              ...t,
-                                              planSteps: t.planSteps.map((s) =>
-                                                s.id === 'p3'
-                                                  ? { ...s, status: 'complete' }
-                                                  : s,
-                                              ),
-                                            }
-                                          : t,
-                                      ),
-                                    );
-                                    setFeedback({
-                                      tone: 'success',
-                                      message:
-                                        'Landed-cost snapshot saved to My Estimates.',
-                                    });
-                                  }}
-                                  onCancel={() => setEstimatingListingId(null)}
-                                />
+                            {summary.warnings.length > 0 ? (
+                              <View style={styles.warningList}>
+                                {summary.warnings.slice(0, 4).map((warning, i) => (
+                                  <View key={`${warning}-${i}`} style={styles.row}>
+                                    <ShieldAlert size={12} color={theme.amber} strokeWidth={2} />
+                                    <Text style={[styles.warningText, { color: theme.inkSecondary }]}>{warning}</Text>
+                                  </View>
+                                ))}
                               </View>
                             ) : null}
                           </View>
@@ -1273,35 +512,14 @@ export default function SessionsScreen() {
                     </View>
                   ) : null}
 
-                  {/* AI Element: Confirmation Prompt */}
-                  {topPick && isAuthenticated ? (
-                    <Confirmation
-                      title="Save top pick to My List?"
-                      description={`Add ${topPick.product?.name ?? topPick.listing.title} (${formatMoney(topPick.listing.price, topPick.listing.currency)}) to your interactive MAD shopping list.`}
-                      approveLabel="Add to My List"
-                      denyLabel="Not now"
-                      status={turn.confirmationState}
-                      busy={savingWishlistId === topPick.listing.product_id}
-                      onApprove={() =>
-                        void handleAddPickToList(
-                          topPick.listing.product_id,
-                          turn.id,
-                        )
-                      }
-                      onDeny={() =>
-                        setTurns((prev) =>
-                          prev.map((t) =>
-                            t.id === turn.id
-                              ? { ...t, confirmationState: 'denied' }
-                              : t,
-                          ),
-                        )
-                      }
-                    />
+                  {turn.limitations.length > 0 ? (
+                    <View style={styles.sectionGap}>
+                      <Text style={[styles.sectionLabel, { color: theme.ink }]}>Limitations</Text>
+                      {turn.limitations.map((item, i) => (
+                        <Text key={`${item}-${i}`} style={[styles.body, { color: theme.inkSecondary }]}>• {item}</Text>
+                      ))}
+                    </View>
                   ) : null}
-
-                  {/* AI Element: Sources */}
-                  <Sources items={turn.sources} />
                 </AssistantMessage>
               </View>
             );
@@ -1309,330 +527,66 @@ export default function SessionsScreen() {
         </MessageThread>
       )}
 
-      {sending ? (
-        <LoadingState label="ShopAI is searching stores and ranking MAD prices..." />
-      ) : null}
+      {sending ? <LoadingState label="Running the agent. This can take a moment." /> : null}
 
-      {/* AI Element: Prompt Input Composer */}
       <PromptInput
         value={prompt}
         onChangeText={setPrompt}
         budgetMin={budgetMin}
-        onChangeBudgetMin={setBudgetMin}
+        onChangeBudgetMin={!activeSessionId ? setBudgetMin : undefined}
         budgetMax={budgetMax}
-        onChangeBudgetMax={setBudgetMax}
+        onChangeBudgetMax={!activeSessionId ? setBudgetMax : undefined}
         currency={currency}
-        onChangeCurrency={setCurrency}
-        mode={mode}
-        onChangeMode={setMode}
+        onChangeCurrency={!activeSessionId ? setCurrency : undefined}
         sending={sending}
-        onSend={() => void handleSendPrompt()}
+        onSend={() => void handleSend()}
       />
 
-      {/* Admin / Curator Studio Workbench (hidden from normal shoppers) */}
-      {canManageCatalogue && showStudioDrawer && activeSession ? (
+      {isAuthenticated && activeRuns.length > 0 ? (
         <Card variant="warm" padding="md">
-          <SectionTitle
-            title="Session Studio Workbench"
-            subtitle={`Status: ${activeSession.status}`}
-            right={
-              <Button
-                label="Delete session"
-                variant="danger"
-                size="sm"
-                icon={<Trash2 size={12} color={theme.crimson} strokeWidth={2} />}
-                onPress={() => void handleDeleteActiveSession(activeSession.id)}
-              />
-            }
-          />
-
-          <View style={styles.stageRow}>
-            {STATUS_OPTIONS.map((st) => {
-              const current = activeSession.status === st;
-              return (
-                <Pressable
-                  key={st}
-                  onPress={() =>
-                    void handleUpdateSessionStatus(activeSession.id, st)
-                  }
-                  style={[
-                    styles.stagePill,
-                    {
-                      backgroundColor: current
-                        ? theme.ctaBg
-                        : theme.surface,
-                      borderColor: current ? theme.ctaBg : theme.border,
-                    },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.stagePillText,
-                      { color: current ? theme.ctaText : theme.inkSecondary },
-                    ]}>
-                    {st.replace('_', ' ')}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <SectionTitle title="Session run history" subtitle="Server-validated runs for this shopping session." right={<Clock3 size={15} color={theme.primary} strokeWidth={2} />} />
+          <View style={styles.sectionGap}>
+            {activeRuns.slice(0, 8).map((run) => (
+              <View key={run.id} style={styles.rowBetween}>
+                <Text style={[styles.meta, { color: theme.inkSecondary }]}>{run.agent_name}</Text>
+                <Badge label={run.status} tone={statusTone(run.status)} />
+              </View>
+            ))}
           </View>
-
           <Divider />
-
-          {loadingWorkbench ? (
-            <LoadingState label="Loading session records..." />
-          ) : (
-            <View style={styles.studioStack}>
-              <SectionTitle
-                title={`Persisted Search Results (${sessionResults.length})`}
-                right={
-                  <ListChecks size={15} color={theme.primary} strokeWidth={2} />
-                }
-              />
-              {listings.length > 0 ? (
-                <View style={styles.stageRow}>
-                  {listings.slice(0, 6).map((l) => (
-                    <Button
-                      key={l.id}
-                      label={`${l.title.slice(0, 22)} (${formatMoney(l.price, l.currency)})`}
-                      size="sm"
-                      variant={
-                        selectedListingId === l.id ? 'primary' : 'secondary'
-                      }
-                      onPress={() => setSelectedListingId(l.id)}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              <View style={styles.studioRow}>
-                <View style={styles.smallField}>
-                  <Field
-                    label="Rank"
-                    value={resultRank}
-                    onChangeText={setResultRank}
-                    keyboardType="number-pad"
-                  />
-                </View>
-                <View style={styles.smallField}>
-                  <Field
-                    label="Score"
-                    value={resultScore}
-                    onChangeText={setResultScore}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-                <View style={styles.flexField}>
-                  <Field
-                    label="Note"
-                    value={resultNotes}
-                    onChangeText={setResultNotes}
-                    placeholder="Evaluation note"
-                  />
-                </View>
-                <Button
-                  label="Attach"
-                  variant="secondary"
-                  size="sm"
-                  loading={studioBusy}
-                  onPress={() => void handleManualAttachResult()}
-                />
-              </View>
-
-              <Divider />
-
-              <SectionTitle
-                title={`Agent Runs (${sessionRuns.length})`}
-                right={<Bot size={15} color={theme.primary} strokeWidth={2} />}
-              />
-              <View style={styles.studioRow}>
-                <View style={styles.flexField}>
-                  <Field
-                    label="Agent name"
-                    value={agentName}
-                    onChangeText={setAgentName}
-                  />
-                </View>
-                <Button
-                  label="Log run"
-                  variant="secondary"
-                  size="sm"
-                  loading={studioBusy}
-                  onPress={() => void handleManualAgentRun()}
-                />
-              </View>
-            </View>
-          )}
+          <Text style={[styles.meta, { color: theme.inkTertiary }]}>Only saved run status/answer evidence is shown. Tokens, provider details and internal IDs are not exposed as controls.</Text>
         </Card>
       ) : null}
+
+      {!isAuthenticated ? <EmptyState icon={<Bot size={20} color={theme.primary} strokeWidth={1.8} />} title="Private by default" description="Sign in to run Ask AI against your own sessions and estimates." /> : null}
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  threadStrip: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  threadChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    maxWidth: 210,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  threadChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    fontFamily: Fonts.sans,
-  },
-  emptyHero: {
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 6,
-  },
-  heroBadgeIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  emptyHeroTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    textAlign: 'center',
-    letterSpacing: -0.4,
-    fontFamily: Fonts.sans,
-  },
-  emptyHeroSub: {
-    fontSize: 13.5,
-    lineHeight: 20,
-    textAlign: 'center',
-    maxWidth: 460,
-    fontFamily: Fonts.sans,
-  },
-  suggestionGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    justifyContent: 'center',
-  },
-  guestNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 10,
-    padding: 12,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-  },
-  guestText: {
-    flex: 1,
-    minWidth: 200,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontFamily: Fonts.sans,
-  },
-  turnBlock: {
-    gap: Spacing.three,
-  },
-  picksStack: {
-    gap: 10,
-  },
-  pickCard: {
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 12,
-    gap: 10,
-  },
-  pickTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 11,
-  },
-  pickThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: Radii.sm,
-    overflow: 'hidden',
-  },
-  pickImg: {
-    width: '100%',
-    height: '100%',
-  },
-  pickInfo: {
-    flex: 1,
-    minWidth: 0,
-    gap: 4,
-  },
-  pickTagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    alignItems: 'center',
-  },
-  pickTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    lineHeight: 19,
-    fontFamily: Fonts.sans,
-  },
-  pickReason: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: Fonts.sans,
-  },
-  pickActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-    alignItems: 'center',
-  },
-  estimatorWrap: {
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    padding: 12,
-  },
-  stageRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-  },
-  stagePill: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  stagePillText: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'capitalize',
-    fontFamily: Fonts.sans,
-  },
-  studioStack: {
-    gap: Spacing.three,
-  },
-  studioRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  smallField: {
-    width: 78,
-  },
-  flexField: {
-    flex: 1,
-    minWidth: 160,
-  },
+  body: { fontSize: 13, lineHeight: 19, fontFamily: Fonts.sans },
+  meta: { fontSize: 12, lineHeight: 17, fontFamily: Fonts.sans },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  rowBetween: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  threadStrip: { gap: 8, paddingVertical: 2 },
+  threadChip: { maxWidth: 220, paddingHorizontal: 13, paddingVertical: 8, borderRadius: Radii.pill, borderWidth: 1 },
+  threadChipText: { fontSize: 12.5, fontWeight: '600', fontFamily: Fonts.sans },
+  sessionTitle: { fontSize: 14, fontWeight: '700', fontFamily: Fonts.sans },
+  emptyHero: { alignItems: 'center', gap: 8, paddingVertical: 6 },
+  heroBadgeIcon: { width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  emptyHeroTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center', fontFamily: Fonts.sans },
+  emptyHeroSub: { fontSize: 13.5, lineHeight: 20, textAlign: 'center', maxWidth: 520, fontFamily: Fonts.sans },
+  suggestionGrid: { gap: 8 },
+  suggestion: { borderWidth: 1, borderRadius: Radii.md, padding: 12 },
+  suggestionText: { fontSize: 13, lineHeight: 18, fontFamily: Fonts.sans },
+  turnBlock: { gap: Spacing.three },
+  errorBox: { borderWidth: 1, borderRadius: Radii.md, padding: 10, gap: 8 },
+  errorText: { flex: 1, fontSize: 12.5, lineHeight: 18, fontFamily: Fonts.sans },
+  sectionGap: { gap: 8 },
+  sectionLabel: { fontSize: 12.5, fontWeight: '700', fontFamily: Fonts.sans },
+  evidenceCard: { borderWidth: 1, borderRadius: Radii.md, padding: 10, gap: 6 },
+  evidenceTitle: { fontSize: 12.5, fontWeight: '700', fontFamily: Fonts.sans, textTransform: 'capitalize' },
+  warningList: { gap: 4 },
+  warningText: { flex: 1, fontSize: 12, lineHeight: 17, fontFamily: Fonts.sans },
 });

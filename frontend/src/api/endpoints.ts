@@ -1,8 +1,8 @@
 import { apiRequest } from './client';
 import type {
   AgentRunCreate,
-  AgentRunExecutionUpdate,
   AgentRunRead,
+  AgentExecutionRead,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
   HealthResponse,
@@ -264,10 +264,9 @@ export const agentRunsApi = {
     apiRequest<AgentRunRead[]>(`/agent-runs/session/${sessionId}`),
   create: (data: AgentRunCreate) =>
     apiRequest<AgentRunRead>('/agent-runs/', { method: 'POST', body: data }),
-  updateExecution: (runId: string, data: AgentRunExecutionUpdate) =>
-    apiRequest<AgentRunRead>(`/agent-runs/${runId}/execution`, {
-      method: 'PATCH',
-      body: data,
+  execute: (runId: string) =>
+    apiRequest<AgentExecutionRead>(`/agent-runs/${runId}/execute`, {
+      method: 'POST',
     }),
   remove: (runId: string) =>
     apiRequest<void>(`/agent-runs/${runId}`, { method: 'DELETE' }),

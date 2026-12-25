@@ -47,7 +47,6 @@ async def _create_session(
             "/api/v1/agent-runs/",
             {"session_id": str(uuid4()), "agent_name": "test-agent"},
         ),
-        ("PATCH", f"/api/v1/agent-runs/{uuid4()}/execution", {"status": "completed"}),
         ("DELETE", f"/api/v1/agent-runs/{uuid4()}", None),
         ("PATCH", f"/api/v1/users/{uuid4()}", {"full_name": "Anonymous"}),
         ("DELETE", f"/api/v1/users/{uuid4()}", None),
@@ -331,13 +330,6 @@ async def test_agent_run_owner_lifecycle(
     )
     assert [item["id"] for item in listed.json()] == [run_id]
 
-    updated = await client.patch(
-        f"/api/v1/agent-runs/{run_id}/execution",
-        json={"status": "completed"},
-        headers=headers,
-    )
-    assert updated.status_code == 200
-    assert updated.json()["status"] == "completed"
 
     assert (
         await client.delete(f"/api/v1/agent-runs/{run_id}", headers=headers)

@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.agents.lifecycle import AgentRunStatus
 from app.schemas.common import ORMBaseSchema
 
 
@@ -28,7 +29,7 @@ class AgentRunRead(ORMBaseSchema):
 
 
 class AgentRunExecutionUpdate(ORMBaseSchema):
-    status: str = Field(min_length=2, max_length=50)
+    status: AgentRunStatus | None = None
     output_data: dict | None = None
     error_message: str | None = None
     model_name: str | None = None

@@ -64,6 +64,30 @@ class PriceHistoryRepository:
         )
         return list(result.scalars().all())
 
+    async def get_by_product(
+        self,
+        product_id: UUID,
+        skip: int = 0,
+        limit: int = 500,
+    ) -> list[PriceHistory]:
+        if skip < 0:
+            raise ValueError("skip must be non-negative")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+
+        result = await self.session.execute(
+            select(PriceHistory)
+            .where(PriceHistory.product_id == product_id)
+            .order_by(
+                PriceHistory.observed_at.desc(),
+                PriceHistory.recorded_at.desc(),
+                PriceHistory.id.desc(),
+            )
+            .offset(skip)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
     async def create_observation(
         self,
         listing: ProductListing,

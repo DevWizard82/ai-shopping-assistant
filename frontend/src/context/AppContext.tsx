@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, {
   createContext,
   useCallback,
@@ -60,7 +61,6 @@ interface AppContextValue {
     password: string,
     fullName?: string,
   ) => Promise<void>;
-  loginAsDemo: (role: 'user' | 'admin') => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: (user: UserRead | null) => void;
@@ -69,6 +69,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [apiBaseUrl, setApiBaseUrlState] = useState<string>(DEFAULT_API_BASE_URL);
   const [trustedOrigin, setTrustedOrigin] = useState<string | null>(
     apiOrigin(DEFAULT_API_BASE_URL),
@@ -214,6 +215,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         tokenOrigin: null,
         onUnauthorized: () => {
           void logout();
+          router.replace('/sign-in');
         },
       });
 
@@ -260,7 +262,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [checkHealth, logout]);
+  }, [checkHealth, logout, router]);
 
   const setApiBaseUrl = useCallback(
     async (nextUrl: string) => {
@@ -371,32 +373,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [apiBaseUrl, trustedOrigin],
   );
 
-  const loginAsDemo = useCallback(
-    async (desiredRole: 'user' | 'admin') => {
-      const email =
-        desiredRole === 'admin' ? 'admin@shopai.ma' : 'shopper@shopai.ma';
-      const password = 'ShopAI2026!';
-      const name = desiredRole === 'admin' ? 'Studio Admin' : 'Salma Benali';
-      try {
-        await login(email, password);
-        completeOnboarding();
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          if (desiredRole === 'admin') {
-            throw new Error(
-              'Demo admin account is not provisioned yet. Provision an admin or curator role on the backend database first.',
-            );
-          }
-          await register(email, password, name);
-          completeOnboarding();
-        } else {
-          throw err;
-        }
-      }
-    },
-    [login, register, completeOnboarding],
-  );
-
   const value = useMemo<AppContextValue>(
     () => ({
       apiBaseUrl,
@@ -421,7 +397,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       checkHealth,
       login,
       register,
-      loginAsDemo,
       logout,
       refreshUser,
       setUser,
@@ -449,7 +424,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       checkHealth,
       login,
       register,
-      loginAsDemo,
       logout,
       refreshUser,
     ],

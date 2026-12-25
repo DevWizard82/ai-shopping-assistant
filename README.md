@@ -18,10 +18,10 @@
 
 <p>
   The backend provides a REST API for a product catalogue, price history, shopping
-  sessions, wishlists, shipping profiles, search results and agent-run records.
-  JWT authentication and role-based authorization are implemented. The Expo
-  frontend is an implemented MVP; the AI agent layer is scaffolded but not
-  functional.
+  sessions, wishlists, shipping profiles, search results, and bounded A5 agent
+  execution (`agent_runs` and `agent_run_steps`). JWT authentication and
+  role-based authorization are implemented, and the Expo frontend includes an
+  implemented MVP with Ask AI integration.
 </p>
 
 </div>
@@ -50,10 +50,13 @@ retailers, listings, price history, shopping sessions, wishlists, shipping
 profiles, search results and agent-run records, persisted in PostgreSQL. An
 optional Redis cache sits in front of the read-heavy catalogue endpoints.
 
-The product goal is AI-assisted product discovery and price comparison. Today the
-backend delivers the commerce data model and API; the OpenAI and LangGraph
-dependencies, configuration and agent-related tables exist, but **no agent logic is
-implemented yet**.
+The product goal is AI-assisted product discovery and price comparison. The
+backend delivers the commerce data model, API, and a bounded A5 agent execution
+layer (`POST /agent-runs/{run_id}/execute`) using LangGraph and an OpenAI
+provider client behind `AGENT_ENABLED=false` by default. Execution is
+synchronous per request, owner-scoped, read-only across 14 tools, and bounded by
+step, timeout, rate, and per-user concurrency limits. Metrics are process-local
+and conversation continuity uses up to the last 3 completed runs in the session.
 
 The repository also contains an Expo (React Native) frontend under
 [`frontend/`](frontend/). It is a working MVP with five primary destinations
@@ -91,11 +94,11 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, per-user checks on user-owned resources |
 | Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
 | Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
-| Alembic migrations | **Implemented** | Eleven revisions through `k2b3c4d5e6f7`: catalogue, wishlist timestamps, user roles, normalization, identifiers, retailer ingestion, leases, adapter slug, landed-cost estimates and price-observation integrity |
+| Alembic migrations | **Implemented** | Twelve revisions through `l3c4d5e6f7a8`: catalogue, wishlist timestamps, user roles, normalization, identifiers, retailer ingestion, leases, adapter slug, landed-cost estimates, price-observation integrity and agent run steps |
 | Domain primitives | **Implemented** | `Money`, normalization and matching contracts, pricing statistics/comparison/deal evaluation and the deterministic landed-cost calculator, used by the corresponding services |
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
-| AI agent execution | **Scaffolded** | OpenAI/LangGraph dependencies, settings and the `agent_runs` table only |
+| AI agent execution (A5) | **Implemented (bounded MVP)** | Authenticated owner-scoped run execution, LangGraph tool loop, persisted `agent_runs`/`agent_run_steps`, deterministic pricing/landed-cost tools, rate/concurrency limits, Ask AI frontend integration |
 | Expo frontend | **Implemented (MVP)** | Home, Explore, Ask AI, My List and Profile destinations plus onboarding/auth screens; typed API client |
 | Frontend ↔ backend integration | **Partial** | Catalogue (normalized attributes, offers, matching, retailer integration, landed-cost estimates/history/insight), auth, sessions, wishlist and account use real APIs; retailer adapters, customs rules and FX rates are not populated |
 | Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion, normalized catalogue reads, deterministic landed-cost estimation and pricing-intelligence domains implemented; Moroccan customs rules and live FX/shipping data remain empty, and shopping-session intelligence, reliability and ranking are planned |
@@ -183,7 +186,7 @@ ai-shopping-assistant/
 │   │   │   ├── dependencies.py
 │   │   │   ├── exception_handlers.py
 │   │   │   └── routes/         # One module per resource
-│   │   ├── agents/             # Placeholder (empty)
+│   │   ├── agents/             # Bounded LangGraph execution, LLM client, policies, redaction, 14 read-only tools
 │   │   ├── cache/              # CacheService, RedisCache, NullCache, keys
 │   │   ├── core/               # Settings and domain exceptions
 │   │   ├── db/                 # Engine, session factory, declarative base
@@ -212,7 +215,7 @@ ai-shopping-assistant/
 | Data | PostgreSQL 17, SQLAlchemy 2 (async), `asyncpg`, Alembic |
 | Cache | Redis 7 (optional), redis-py asyncio (`redis.asyncio`) |
 | Configuration | Pydantic Settings |
-| AI (scaffolded) | OpenAI SDK, LangGraph |
+| AI agent | OpenAI SDK, LangGraph (bounded read-only tool execution) |
 | Packaging | [uv](https://docs.astral.sh/uv/) (`uv.lock`) |
 | Containers | Docker, Docker Compose |
 | Quality | Ruff; pytest + pytest-asyncio (dev) |
@@ -334,8 +337,17 @@ CACHE_ENABLED=true
 CACHE_KEY_PREFIX=aisa
 CACHE_DEFAULT_TTL_SECONDS=300
 
-# Reserved for the planned AI agent (unused by the current code)
+# Agent execution (disabled until AGENT_ENABLED=true and OpenAI credentials are set)
 OPENAI_API_KEY=
+OPENAI_MODEL=
+OPENAI_TIMEOUT_SECONDS=30
+AGENT_ENABLED=false
+AGENT_MAX_STEPS=8
+AGENT_TOTAL_TIMEOUT_SECONDS=60
+AGENT_MAX_CONCURRENT_RUNS_PER_USER=1
+AGENT_RATE_LIMIT_REQUESTS=10
+AGENT_RATE_LIMIT_WINDOW_SECONDS=60
+AGENT_MAX_INPUT_CHARS=4000
 ```
 
 Notes:
@@ -667,7 +679,7 @@ the running application: [Swagger UI](http://localhost:8000/docs) ·
 | Shipping profiles | `GET /shipping-profiles/`<br>`GET /shipping-profiles/default`<br>`POST /shipping-profiles/`<br>`PATCH /shipping-profiles/{profile_id}`<br>`PATCH /shipping-profiles/{profile_id}/default`<br>`DELETE /shipping-profiles/{profile_id}` | Bearer token required; only your own profiles are accessible |
 | Price history | `POST /price-history/`<br>`GET /price-history/listing/{listing_id}`<br>`GET /price-history/{history_id}`<br>`DELETE /price-history/{history_id}` | |
 | Search results | `POST /search-results/`<br>`GET /search-results/session/{session_id}`<br>`GET /search-results/{result_id}`<br>`DELETE /search-results/{result_id}` | Bearer token required; only results under your own shopping sessions are accessible |
-| Agent runs | `POST /agent-runs/`<br>`GET /agent-runs/session/{session_id}`<br>`GET /agent-runs/{run_id}`<br>`PATCH /agent-runs/{run_id}/execution`<br>`DELETE /agent-runs/{run_id}` | Bearer token required; runs belong to a shopping session you own; agent execution itself is not implemented |
+| Agent runs | `POST /agent-runs/`<br>`GET /agent-runs/session/{session_id}`<br>`GET /agent-runs/{run_id}`<br>`POST /agent-runs/{run_id}/execute`<br>`DELETE /agent-runs/{run_id}` | Bearer token required; runs are owner-scoped. Execute atomically claims a pending run, runs the read-only agent, persists steps/evidence, and returns `AgentExecutionRead` (`answer`, `evidence`, `product_ids`, `limitations`). Errors: 401 auth, 404 foreign/missing, 409 invalid claim/conflict, 429 rate/concurrency limit, 502 provider failure, 503 disabled/misconfigured, 504 timeout. |
 
 Example:
 
@@ -796,7 +808,16 @@ your local `.env`.
 | `APP_VERSION` | Backend | Application version |
 | `ENVIRONMENT` | Backend | Environment name; `development` enables SQL echo logging and the CORS origin allowlist |
 | `API_V1_PREFIX` | Backend | Base path for API routes (default `/api/v1`) |
-| `OPENAI_API_KEY` | Reserved | OpenAI key for planned agent features; unused by current code |
+| `AGENT_ENABLED` | Backend | Enables `POST /agent-runs/{run_id}/execute` (default `false`; returns `503` when disabled) |
+| `OPENAI_API_KEY` | Backend | OpenAI API key for agent execution (required when `AGENT_ENABLED=true`) |
+| `OPENAI_MODEL` | Backend | OpenAI model name for agent execution (required when `AGENT_ENABLED=true`) |
+| `OPENAI_TIMEOUT_SECONDS` | Backend | Per-request OpenAI client timeout in seconds (default `30.0`) |
+| `AGENT_MAX_STEPS` | Backend | Maximum LangGraph LLM steps per run (default `8`, range `1..50`) |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | Backend | Total execution timeout per run in seconds (default `60.0`) |
+| `AGENT_MAX_CONCURRENT_RUNS_PER_USER` | Backend | Atomic per-user concurrent running-run limit (default `1`, range `1..20`) |
+| `AGENT_RATE_LIMIT_REQUESTS` | Backend | Max started runs per user in the rate-limit window (default `10`, range `1..500`) |
+| `AGENT_RATE_LIMIT_WINDOW_SECONDS` | Backend | Sliding rate-limit window in seconds (default `60`, range `1..86400`) |
+| `AGENT_MAX_INPUT_CHARS` | Backend | Maximum query characters passed to the agent graph (default `4000`, range `100..50000`) |
 | `DATABASE_URL` | Backend | SQLAlchemy async database URL. **Required** (no default). Compose builds it for the container; set it for local development |
 | `JWT_SECRET_KEY` | Backend | Secret used to sign access tokens. **Required**, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `JWT_ALGORITHM` | Backend | JWT signing algorithm: `HS256` (default), `HS384` or `HS512` |

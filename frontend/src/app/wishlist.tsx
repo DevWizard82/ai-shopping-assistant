@@ -480,7 +480,12 @@ export default function WishlistScreen() {
                     { borderTopColor: theme.borderLight },
                   ]}>
                   <Pressable
-                    onPress={() => router.push('/catalog')}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/catalog',
+                        params: { product: item.product_id },
+                      })
+                    }
                     style={styles.compareLink}>
                     <Text
                       style={[styles.compareText, { color: theme.primary }]}>

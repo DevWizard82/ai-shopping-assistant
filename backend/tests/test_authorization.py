@@ -286,13 +286,6 @@ async def test_user_cannot_access_another_users_agent_runs(
         await client.get(f"/api/v1/agent-runs/{run_id}", headers=b_headers)
     ).status_code == 404
     assert (
-        await client.patch(
-            f"/api/v1/agent-runs/{run_id}/execution",
-            json={"status": "completed"},
-            headers=b_headers,
-        )
-    ).status_code == 404
-    assert (
         await client.delete(f"/api/v1/agent-runs/{run_id}", headers=b_headers)
     ).status_code == 404
     assert (

@@ -25,7 +25,7 @@ import {
 import SearchFiltersScreen, {
   type SearchProduct,
 } from '@/components/patterns/search-filters';
-import { Badge, Button } from '@/components/ui/basic';
+import { Badge, Banner, Button, LoadingState } from '@/components/ui/basic';
 import { Fonts } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -68,68 +68,6 @@ function formatCompactMad(value: string | number, currency: string): string {
   return `${rounded} ${cur}`;
 }
 
-function deterministicRating(seed: string): { rating: number; reviews: number } {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  const abs = Math.abs(hash);
-  const rating = Number((4.2 + (abs % 8) * 0.1).toFixed(1));
-  const reviews = 48 + (abs % 420);
-  return { rating, reviews };
-}
-
-const FALLBACK_PRODUCTS: SearchProduct[] = [
-  {
-    id: 'fallback-xm5',
-    name: 'Sony WH-1000XM5 Wireless Headphones',
-    category: 'Audio',
-    finish: 'Midnight Black · 3 Moroccan stores',
-    price: 3390,
-    was: 3790,
-    currency: 'MAD',
-    rating: 4.8,
-    reviews: 312,
-    freeShipping: true,
-    inStock: true,
-    image: PROD_HEADPHONES_IMG,
-    alt: 'Sony WH-1000XM5 Wireless Headphones',
-    tint: '#E6DCFD',
-  },
-  {
-    id: 'fallback-mx3s',
-    name: 'Logitech MX Master 3S Mouse',
-    category: 'Accessories',
-    finish: 'Graphite · Quiet-click wireless',
-    price: 1049,
-    was: 1290,
-    currency: 'MAD',
-    rating: 4.7,
-    reviews: 194,
-    freeShipping: true,
-    inStock: true,
-    image: PROD_MOUSE_IMG,
-    alt: 'Logitech MX Master 3S Mouse',
-    tint: '#E6DCFD',
-  },
-  {
-    id: 'fallback-lg27',
-    name: 'LG UltraFine 27" 4K USB-C Monitor',
-    category: 'Monitors',
-    finish: 'IPS 4K · 90W Power Delivery',
-    price: 4890,
-    was: 5490,
-    currency: 'MAD',
-    rating: 4.6,
-    reviews: 128,
-    freeShipping: false,
-    inStock: true,
-    image: PROD_MONITOR_IMG,
-    alt: 'LG UltraFine 27" 4K USB-C Monitor',
-    tint: '#E6DCFD',
-  },
-];
-
 export default function SearchRoute() {
   const theme = useTheme();
   const router = useRouter();
@@ -141,8 +79,12 @@ export default function SearchRoute() {
   const [listings, setListings] = useState<ListingRead[]>([]);
   const [wishlist, setWishlist] = useState<WishlistItemRead[]>([]);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadMarket = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const [prods, rets, lists] = await Promise.all([
         productsApi.list(0, 100),
@@ -159,8 +101,10 @@ export default function SearchRoute() {
       } else {
         setWishlist([]);
       }
-    } catch {
-      // Fallback catalog renders gracefully if backend is unreachable
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Could not load catalog data.');
+    } finally {
+      setLoading(false);
     }
   }, [isAuthenticated]);
 
@@ -192,8 +136,6 @@ export default function SearchRoute() {
   }, [listings]);
 
   const searchProducts = useMemo<SearchProduct[]>(() => {
-    if (products.length === 0) return FALLBACK_PRODUCTS;
-
     return products.map((product) => {
       const offers = offersByProduct.get(product.id) ?? [];
       const lowest = offers[0] ?? null;
@@ -201,19 +143,18 @@ export default function SearchRoute() {
       const lowNum = toNumber(lowest?.price) ?? 0;
       const highNum = toNumber(highest?.price);
 
-      const fallbackMeta = deterministicRating(product.id + product.name);
       const attrRating = toNumber(
         product.attributes?.rating as string | number | undefined,
       );
       const avgRating =
         attrRating !== null
           ? Number(Math.min(5, Math.max(1, attrRating)).toFixed(1))
-          : fallbackMeta.rating;
+          : undefined;
       const attrReviews = toNumber(
         product.attributes?.reviews as string | number | undefined,
       );
       const totalReviews =
-        attrReviews !== null ? Math.round(attrReviews) : fallbackMeta.reviews;
+        attrReviews !== null ? Math.round(attrReviews) : undefined;
 
       const inStock =
         offers.length === 0 ||
@@ -221,7 +162,7 @@ export default function SearchRoute() {
           (o) => (o.availability ?? 'in_stock').toLowerCase() !== 'out_of_stock',
         );
       const freeShipping =
-        product.attributes?.free_shipping === true || lowNum >= 1000;
+        product.attributes?.free_shipping === true ? true : undefined;
 
       const storeSummary =
         offers.length > 0
@@ -264,9 +205,6 @@ export default function SearchRoute() {
       if (p.brand) terms.add(p.brand.toLowerCase());
       if (p.category) terms.add(p.category.toLowerCase());
     }
-    for (const fallback of ['sony', 'headphones', 'logitech', 'monitor', 'audio', '4k']) {
-      if (terms.size < 6) terms.add(fallback);
-    }
     return Array.from(terms).slice(0, 6);
   }, [products]);
 
@@ -282,7 +220,10 @@ export default function SearchRoute() {
     id: string;
     saved: boolean;
   }) => {
-    if (!isAuthenticated || id.startsWith('fallback-')) return;
+    if (!isAuthenticated) {
+      router.push('/sign-in');
+      return;
+    }
     try {
       const existing = wishlistByProduct.get(id);
       if (!saved && existing) {
@@ -292,8 +233,9 @@ export default function SearchRoute() {
       }
       const wl = await wishlistApi.list();
       setWishlist(wl);
-    } catch {
-      // Ignore transient wishlist error
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Could not update wishlist.');
     }
   };
 
@@ -308,6 +250,22 @@ export default function SearchRoute() {
 
   return (
     <>
+      {loading ? <LoadingState label="Loading catalogue..." /> : null}
+      {loadError ? (
+        <Banner
+          tone="danger"
+          message={loadError}
+          action={
+            <Button
+              label="Retry"
+              size="sm"
+              variant="secondary"
+              onPress={() => void loadMarket()}
+            />
+          }
+          onDismiss={() => setLoadError(null)}
+        />
+      ) : null}
       <SearchFiltersScreen
         data={{
           products: searchProducts,

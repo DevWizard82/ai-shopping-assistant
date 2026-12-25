@@ -389,6 +389,13 @@ class ShippingProfile(UUIDMixin, TimestampMixin, Base):
 
 class AgentRun(UUIDMixin, Base):
     __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_agent_runs_status",
+        ),
+        Index("ix_agent_runs_started_at", "started_at"),
+    )
 
     session_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("shopping_sessions.id", ondelete="CASCADE"),
@@ -412,6 +419,69 @@ class AgentRun(UUIDMixin, Base):
     session: Mapped["ShoppingSession | None"] = relationship(
         back_populates="agent_runs"
     )
+    steps: Mapped[list["AgentRunStep"]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+    )
+
+
+class AgentRunStep(UUIDMixin, Base):
+    """Audit record of one LLM or tool step within an agent run."""
+
+    __tablename__ = "agent_run_steps"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id",
+            "step_index",
+            name="uq_agent_run_steps_run_step",
+        ),
+        CheckConstraint(
+            "kind IN ('llm', 'tool')",
+            name="ck_agent_run_steps_kind",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed')",
+            name="ck_agent_run_steps_status",
+        ),
+        CheckConstraint("step_index >= 0", name="ck_agent_run_steps_step_index"),
+        CheckConstraint(
+            "latency_ms IS NULL OR latency_ms >= 0",
+            name="ck_agent_run_steps_latency",
+        ),
+        CheckConstraint(
+            "input_tokens IS NULL OR input_tokens >= 0",
+            name="ck_agent_run_steps_input_tokens",
+        ),
+        CheckConstraint(
+            "output_tokens IS NULL OR output_tokens >= 0",
+            name="ck_agent_run_steps_output_tokens",
+        ),
+        Index("ix_agent_run_steps_run_step", "run_id", "step_index"),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    step_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    tool_name: Mapped[str | None] = mapped_column(String(100))
+    tool_call_id: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    arguments: Mapped[dict | None] = mapped_column(_JSONPayload)
+    result_summary: Mapped[dict | None] = mapped_column(_JSONPayload)
+    error: Mapped[dict | None] = mapped_column(_JSONPayload)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    run: Mapped["AgentRun"] = relationship(back_populates="steps")
 
 
 class ProductAttributeEvidence(UUIDMixin, Base):

@@ -141,7 +141,7 @@ export default function HomeScreen() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
 
-  // Search & AI quick brief state
+  // Search & shopping session state
   const [searchMode, setSearchMode] = useState<'search' | 'session'>('search');
   const [queryText, setQueryText] = useState('');
   const [searchResults, setSearchResults] = useState<ListingRead[] | null>(null);
@@ -326,14 +326,14 @@ export default function HomeScreen() {
         if (!isAuthenticated) {
           setFeedback({
             tone: 'warning',
-            message: 'Sign in on the Account tab to launch an AI shopping brief.',
+            message: 'Sign in on the Account tab to start a shopping session.',
           });
           return;
         }
         if (q.length < 3) {
           setFeedback({
             tone: 'danger',
-            message: 'Enter at least 3 characters to start a shopping brief.',
+            message: 'Enter at least 3 characters to start a shopping session.',
           });
           return;
         }
@@ -722,7 +722,7 @@ export default function HomeScreen() {
                             : theme.inkSecondary,
                       },
                     ]}>
-                    AI shopping brief
+                    Shopping session
                   </Text>
                 </Pressable>
               </View>
@@ -758,7 +758,7 @@ export default function HomeScreen() {
                   </Pressable>
                 ) : null}
                 <Button
-                  label={searchMode === 'search' ? 'Go' : 'Start'}
+                  label={searchMode === 'search' ? 'Go' : 'Create session'}
                   size="sm"
                   loading={commandBusy}
                   onPress={() => void handleRunCommand()}
@@ -856,7 +856,7 @@ export default function HomeScreen() {
                   />
                 ) : (
                   <Button
-                    label="AI Shopping Briefs"
+                    label="Ask ShopAI"
                     variant="secondary"
                     size="sm"
                     icon={
@@ -1414,8 +1414,9 @@ export default function HomeScreen() {
                   <Button
                     label="Offers & Landed Cost"
                     onPress={() => {
+                      const productId = activeCompared.product.id;
                       setActiveProductId(null);
-                      router.push('/catalog');
+                      router.push({ pathname: '/catalog', params: { product: productId } });
                     }}
                   />
                 </View>

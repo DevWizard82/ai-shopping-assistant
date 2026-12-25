@@ -576,24 +576,47 @@ unique index guaranteeing one default per user.
 
 ### `agent_runs`
 
-Purpose: audit record of an (intended) AI agent execution.
+Purpose: audit record of an AI agent execution.
 
 | Column | Type | Null | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `id` | uuid | no | ORM `uuid4` | PK |
 | `session_id` | uuid | yes | — | FK → `shopping_sessions.id`, `CASCADE`, indexed |
 | `agent_name` | varchar(100) | no | — | |
-| `status` | varchar(50) | no | ORM `pending` | Free-form |
+| `status` | varchar(50) | no | ORM `pending` | CHECK `pending\|running\|completed\|failed\|cancelled` |
 | `input_data` | json | no | ORM `{}` | |
-| `output_data` | json | yes | — | |
-| `error_message` | text | yes | — | |
+| `output_data` | json | yes | — | Final answer, redacted `evidence`, `product_ids`, `limitations` |
+| `error_message` | text | yes | — | Sanitized failure/cancellation/timeout reason |
 | `model_name` | varchar(100) | yes | — | |
 | `prompt_tokens` / `completion_tokens` | integer | yes | — | |
-| `started_at` / `finished_at` | timestamptz | yes | — | |
+| `started_at` / `finished_at` | timestamptz | yes | — | `started_at` indexed (`ix_agent_runs_started_at`) |
 
-Relationships: optional session. Indexes: PK, `session_id`. The table exists but
-no agent execution code writes to it automatically; it is populated through the
-CRUD API only.
+Relationships: optional `ShoppingSession`, has many `AgentRunStep` (`CASCADE`,
+`delete-orphan`). Indexes: PK, `session_id`, `started_at`. Populated by the
+`/agent-runs/` API and updated atomically by `AgentExecutionService`.
+
+### `agent_run_steps`
+
+Purpose: ordered audit trail of LLM and tool steps within an `agent_runs` row.
+
+| Column | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | uuid | no | ORM `uuid4` | PK |
+| `run_id` | uuid | no | — | FK → `agent_runs.id`, `CASCADE`, indexed |
+| `step_index` | integer | no | — | CHECK `step_index >= 0`; unique `(run_id, step_index)` |
+| `kind` | varchar(20) | no | — | CHECK `llm\|tool` |
+| `tool_name` | varchar(100) | yes | — | Set for `tool` steps |
+| `tool_call_id` | varchar(200) | yes | — | Provider tool-call identifier |
+| `status` | varchar(20) | no | ORM `pending` | CHECK `pending\|running\|completed\|failed` |
+| `arguments` | jsonb / json | yes | — | Redacted via `redact_json` before persistence |
+| `result_summary` | jsonb / json | yes | — | Redacted tool/LLM summary |
+| `error` | jsonb / json | yes | — | Redacted structured error envelope |
+| `latency_ms` | integer | yes | — | CHECK `latency_ms IS NULL OR latency_ms >= 0` |
+| `input_tokens` / `output_tokens` | integer | yes | — | CHECK `>= 0` when non-null |
+| `created_at` | timestamptz | no | `now()` | |
+
+Indexes: PK, `ix_agent_run_steps_run_id`, `ix_agent_run_steps_run_step (run_id, step_index)`,
+and unique constraint `uq_agent_run_steps_run_step`.
 
 ### `landed_cost_estimates`
 
