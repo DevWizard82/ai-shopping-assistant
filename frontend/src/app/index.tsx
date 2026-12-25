@@ -890,7 +890,9 @@ export default function HomeScreen() {
               const subtitle =
                 cat.offerCount > 0
                   ? `${cat.offerCount} ${cat.offerCount === 1 ? 'offer' : 'offers'}`
-                  : `${cat.itemCount} ${cat.itemCount === 1 ? 'item' : 'items'}`;
+                  : cat.itemCount > 0
+                  ? `${cat.itemCount} ${cat.itemCount === 1 ? 'item' : 'items'}`
+                   : 'Coming soon';
 
               return (
                 <Pressable
