@@ -69,6 +69,7 @@ import {
 } from '@/components/ui/basic';
 import { BottomTabInset, Fonts, Radii, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { useGoogleSignIn } from '@/hooks/use-google-auth';
 import { useTheme } from '@/hooks/use-theme';
 import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
 import {
@@ -178,10 +179,12 @@ export default function AccountScreen() {
     login,
     register,
     loginAsDemo,
+    completeOnboarding,
     logout,
     refreshUser,
     setUser,
   } = useApp();
+  const { signInWithGoogle } = useGoogleSignIn();
 
   // Sheet navigation
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
@@ -608,12 +611,36 @@ export default function AccountScreen() {
     }
   };
 
-  const handleSocialSignIn = (provider: 'Apple' | 'Google') => {
-    const message = `${provider} sign-in isn't enabled on this local server yet — use your email and password to sign in.`;
-    if (activeSheet === 'auth') {
-      setSocialNotice(message);
-    } else {
-      setFeedback({ tone: 'warning', message });
+  const handleSocialSignIn = async (provider: 'Apple' | 'Google') => {
+    if (provider === 'Apple') {
+      const message =
+        "Apple sign-in isn't enabled yet — continue with Google or use your email and password.";
+      if (activeSheet === 'auth') {
+        setSocialNotice(message);
+      } else {
+        setFeedback({ tone: 'warning', message });
+      }
+      return;
+    }
+
+    if (authBusy) return;
+    setSocialNotice(null);
+    setAuthBusy(true);
+    try {
+      await signInWithGoogle();
+      completeOnboarding();
+      setActiveSheet(null);
+      setFeedback({ tone: 'success', message: 'Signed in with Google.' });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (activeSheet === 'auth') {
+        setSocialNotice(message);
+      } else {
+        setFeedback({ tone: 'danger', message });
+      }
+    } finally {
+      setAuthBusy(false);
     }
   };
 
