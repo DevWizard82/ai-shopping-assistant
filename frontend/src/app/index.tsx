@@ -141,7 +141,7 @@ export default function HomeScreen() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
 
-  // Search & shopping session state
+  // Search & AI quick brief state
   const [searchMode, setSearchMode] = useState<'search' | 'session'>('search');
   const [queryText, setQueryText] = useState('');
   const [searchResults, setSearchResults] = useState<ListingRead[] | null>(null);
@@ -326,14 +326,14 @@ export default function HomeScreen() {
         if (!isAuthenticated) {
           setFeedback({
             tone: 'warning',
-            message: 'Sign in on the Account tab to start a shopping session.',
+            message: 'Sign in on the Account tab to launch an AI shopping brief.',
           });
           return;
         }
         if (q.length < 3) {
           setFeedback({
             tone: 'danger',
-            message: 'Enter at least 3 characters to start a shopping session.',
+            message: 'Enter at least 3 characters to start a shopping brief.',
           });
           return;
         }
@@ -722,7 +722,7 @@ export default function HomeScreen() {
                             : theme.inkSecondary,
                       },
                     ]}>
-                    Shopping session
+                    AI shopping brief
                   </Text>
                 </Pressable>
               </View>
@@ -758,7 +758,7 @@ export default function HomeScreen() {
                   </Pressable>
                 ) : null}
                 <Button
-                  label={searchMode === 'search' ? 'Go' : 'Create session'}
+                  label={searchMode === 'search' ? 'Go' : 'Start'}
                   size="sm"
                   loading={commandBusy}
                   onPress={() => void handleRunCommand()}
@@ -856,7 +856,7 @@ export default function HomeScreen() {
                   />
                 ) : (
                   <Button
-                    label="Ask ShopAI"
+                    label="AI Shopping Briefs"
                     variant="secondary"
                     size="sm"
                     icon={
@@ -890,7 +890,9 @@ export default function HomeScreen() {
               const subtitle =
                 cat.offerCount > 0
                   ? `${cat.offerCount} ${cat.offerCount === 1 ? 'offer' : 'offers'}`
-                  : `${cat.itemCount} ${cat.itemCount === 1 ? 'item' : 'items'}`;
+                  : cat.itemCount > 0
+                    ? `${cat.itemCount} ${cat.itemCount === 1 ? 'item' : 'items'}`
+                    : 'Coming soon';
 
               return (
                 <Pressable
@@ -978,10 +980,13 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => router.push('/catalog')}
                 hitSlop={8}
-                style={styles.sectionLinkBtn}>
+                style={({ pressed }) => [
+                  styles.sectionLinkBtn,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}>
                 <Text
                   style={[styles.sectionLinkText, { color: theme.inkSecondary }]}>
-                  {listings.length || visibleNewIn.length}
+                  {visibleNewIn.length || 'All'}
                 </Text>
                 <ChevronRight
                   size={16}
@@ -999,6 +1004,7 @@ export default function HomeScreen() {
                   styles.emptyInline,
                   { backgroundColor: theme.surface, borderColor: theme.borderLight },
                 ]}>
+                <Store size={24} color={theme.inkSecondary} strokeWidth={1.8} />
                 <Text style={[styles.emptyInlineTitle, { color: theme.ink }]}>
                   {products.length === 0
                     ? 'No products tracked yet'
@@ -1105,7 +1111,7 @@ export default function HomeScreen() {
                           {product.brand || product.category || 'Featured'}
                         </Text>
                         <Text
-                          numberOfLines={1}
+                          numberOfLines={2}
                           style={[
                             styles.productModel,
                             { color: theme.inkSecondary },
@@ -1189,7 +1195,10 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => router.push('/catalog')}
                 hitSlop={8}
-                style={styles.sectionLinkBtn}>
+                style={({ pressed }) => [
+                  styles.sectionLinkBtn,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}>
                 <Text
                   style={[styles.sectionLinkText, { color: theme.inkSecondary }]}>
                   All
@@ -1789,9 +1798,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 10,
     right: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: 'rgba(245, 242, 255, 0.88)',
     alignItems: 'center',
     justifyContent: 'center',
