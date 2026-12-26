@@ -1106,9 +1106,7 @@ export default function SignUpScreen({ data, on = {} }: Props) {
             />
           </Animated.View>
 
-          {/* Alternatives are shown only when a provider is wired. */}
-          {on.socialSignUp ? (
-          <>
+          {/* Alternatives */}
           <Animated.View entering={enter(6)} style={styles.dividerRow}>
             <View style={[styles.divider, { backgroundColor: c.border }]} />
             <Text style={[styles.dividerLabel, { color: c.muted }]}>or</Text>
@@ -1141,8 +1139,6 @@ export default function SignUpScreen({ data, on = {} }: Props) {
               </Tap>
             ))}
           </Animated.View>
-          </>
-          ) : null}
 
           <View style={styles.spacer} />
 
