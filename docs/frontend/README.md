@@ -3,7 +3,7 @@
 Status: **Implemented MVP**. The Expo app has five primary destinations (Home,
 Explore, Ask AI, My List, Profile) plus onboarding and authentication screens,
 JWT authentication and a typed API client for the existing catalogue and user
-APIs. The Explore/catalogue experience consumes the normalized catalogue read
+APIs, including the email-OTP password recovery flow and Google Sign-In. The Explore/catalogue experience consumes the normalized catalogue read
 endpoints, the product matching endpoint, the retailer search/ingestion workflow
 and the landed-cost estimate/insight APIs. No
 production retailer adapter is registered, so real retailer searches currently
@@ -40,6 +40,7 @@ complete.
 ```text
 frontend/
 ├── app.json                 Expo configuration (typed routes, react compiler)
+├── .env.example             EXPO_PUBLIC_* template (API URL + Google client IDs)
 ├── package.json
 ├── tsconfig.json
 ├── assets/images/           Icons, splash and starter images
@@ -69,10 +70,10 @@ frontend/
     │                        form/result/history/insight panels
     ├── constants/theme.ts   colors, fonts, radii, spacing
     ├── context/AppContext.tsx
-    ├── hooks/               color scheme, theme, responsive
-    ├── lib/                 storage, JWT decoding, formatting, normalized
-    │                        attribute, matching result, retailer integration
-    │                        and landed-cost formatting
+    ├── hooks/               color scheme, theme, responsive, Google sign-in hook
+    ├── lib/                 storage, JWT decoding, formatting, Google auth
+    │                        helpers/tests, normalized attribute, matching
+    │                        result, retailer integration and landed-cost formatting
     └── global.css
 ```
 
@@ -88,6 +89,19 @@ frontend/
 
 Additional routes: `welcome-carousel`, `sign-in`, `sign-up`, `login`,
 `forgot-password`, `reset-password` and `search`.
+
+`sign-in` and `sign-up` render a **Continue with Google** action alongside
+email/password. It is configured from the platform `EXPO_PUBLIC_GOOGLE_*`
+client ID, opens Google via Expo AuthSession, and exchanges the Google ID token
+plus nonce for the normal application JWT at `POST /auth/google`. Cancellation,
+missing configuration, backend rejection, network and storage errors appear in
+the existing inline notice area. Apple/Passkey actions remain unimplemented and
+display a notice instead of opening a provider.
+
+`forgot-password` implements the email → 6-digit OTP → new password → success
+flow against the real API and offers a "Continue to sign in" action.
+`reset-password` is retained for the legacy link-based reset flow. Neither route
+receives or displays the OTP from the API; the code only arrives by email.
 
 The app renders normalized attributes and offers, runs product matching between two persisted products, exposes retailer search plus curator-only ingestion, and creates/opens landed-cost estimates. Without a registered retailer adapter, search and ingestion report the backend's unavailable-adapter error instead of returning simulated results. Landed-cost results are shown as complete, partial or unavailable exactly as the backend reports them.
 
@@ -129,10 +143,34 @@ which is a known weakness.
 - Secure native storage does not remove browser XSS exposure: malicious
   JavaScript in an active web page can still read an in-memory token. A
   future HttpOnly-cookie/BFF design would be needed for stronger isolation.
-- `endpoints.ts` covers health, auth, users, products (including
+- `endpoints.ts` covers health, auth (including Google Sign-In, legacy reset
+  link and OTP password recovery), users, products (including
   `GET /products/{id}/normalized` and `GET /products/{id}/offers`), product
   matching (`POST /matching/product`), retailers, listings, price history,
   shopping sessions, search results, wishlist, shipping profiles and agent runs.
+- Google Sign-In reads the platform client ID from `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`,
+  `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` or `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`
+  (template in `frontend/.env.example`; see the root README's
+  [Google Sign-In setup](../../README.md#google-sign-in-setup)). Client IDs are
+  public identifiers, not secrets; no client secret is stored in the app. The
+  hook `useIdTokenAuthRequest` runs the Google flow with a random nonce from
+  `expo-crypto` (rotated after each sign-in attempt settles), and
+  `completeGoogleLogin` sends only `{id_token, nonce}` to
+  `POST /auth/google`. On web the popup's root layout calls
+  `WebBrowser.maybeCompleteAuthSession()` (via `completeWebAuthSession`) before
+  any route redirect, so Expo validates the same-origin callback, delivers it to
+  the opener and closes the popup; the main window performs the token exchange
+  and owns the auth state. The returned application JWT goes through the existing
+  `authStorage`/`AppContext`/origin-binding path; the raw Google token is not
+  persisted or logged. Missing client ID, user cancellation, provider rejection,
+  blocked popups, backend errors and network failures surface as inline notices.
+- Password recovery calls `POST /auth/password-reset/request`,
+  `POST /auth/password-reset/verify` and `POST /auth/password-reset/complete`.
+  The flow shows the server's expiry, counts down from `resend_after_seconds`,
+  keeps the reset token only in component state, and surfaces API/network
+  errors inline. Request responses are intentionally generic, so a suppressed
+  email (unknown account, cooldown, rate limit or SMTP failure) looks the same
+  as a successful send; the user can retry after the cooldown.
 - Product matching is available to any signed-in active user, matching the
   backend authorization. It is read-only: the UI never merges or edits products.
 - Retailer search (`POST /retailers/{id}/search`) is available to any signed-in
@@ -165,8 +203,11 @@ which is a known weakness.
 - A dedicated review screen for ingestion outcomes; results are shown inline in the Catalogue retailer card.
 - Price statistics, trend classification and deal evaluation (A4.3+); the current panel shows history only.
 - A complete Moroccan landed-cost total until verified customs rules and FX rates exist; the UI reports the backend's partial/unavailable result instead of inventing one.
-- Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting and landed-cost formatting only.
+- Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting, landed-cost formatting, mocked Google auth helpers (`src/lib/google-auth.test.ts`) and the Expo WebBrowser popup callback protocol (`src/lib/google-auth-web.test.ts`, exercising the real `expo-web-browser` web implementation in a DOM harness) only; it does not render screens or exchange real Google tokens.
+- Native Google Sign-In setup is manual: `app.json` has no `ios.bundleIdentifier` or `android.package` yet, so iOS/Android OAuth clients and a dev/production build must be configured before live native login can work.
+- Account linking for an existing password email is intentionally not implemented (the backend returns `409`); no in-session link flow exists.
 - A web token strategy that resists XSS (for example HttpOnly cookies/BFF).
+- Session revocation after a password reset: existing access tokens remain valid until expiry because the backend has no revocation/refresh layer.
 
 ## Running the app
 
@@ -182,6 +223,9 @@ npm run lint     # expo lint
 node --test src/lib/*.test.ts   # unit tests (Node type stripping)
 ```
 
-The backend runs separately (see the [root README](../../README.md)). For Expo
-Web the backend must allow the web origin through CORS; for a physical device
-set the API URL to the computer's LAN address.
+The backend runs separately (see the [root README](../../README.md)). Copy
+`frontend/.env.example` to `frontend/.env` and set the platform Google client
+IDs to enable Google Sign-In; restart with `npx expo start -c` after changing
+`EXPO_PUBLIC_*` values (Expo inlines them at build time). For Expo Web the
+backend must allow the web origin through CORS; for a physical device set the
+API URL to the computer's LAN address.

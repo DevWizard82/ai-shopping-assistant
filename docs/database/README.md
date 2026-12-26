@@ -17,7 +17,7 @@ Alembic revisions under [`backend/migrations/versions/`](../../backend/migration
 
 ## Complete ERD
 
-All 18 ORM entities are shown. `alembic_version` is managed by Alembic and is
+All 21 ORM entities are shown. `alembic_version` is managed by Alembic and is
 not an application model, so it is omitted. Types are PostgreSQL types;
 comments carry lengths, nullability, defaults and key details. The per-table
 reference below lists every column, constraint and index.
@@ -33,6 +33,28 @@ erDiagram
         timestamptz created_at "not null, server default now()"
         timestamptz updated_at "not null, server default now()"
         varchar role "20, not null, server default user"
+    }
+
+    PASSWORD_RESET_OTPS {
+        uuid id PK
+        uuid user_id FK "not null, index"
+        varchar otp_hash "64, not null"
+        timestamptz expires_at "not null, index"
+        timestamptz used_at "nullable"
+        integer attempts "not null, server default 0, CHECK >= 0"
+        varchar requester_ip_hash "64, nullable, index"
+        timestamptz created_at "not null, server default now()"
+    }
+
+    EXTERNAL_IDENTITIES {
+        uuid id PK
+        uuid user_id FK "not null, index"
+        varchar provider "32, not null, CHECK not blank, UK with subject"
+        varchar subject "255, not null, CHECK not blank, UK with provider"
+        varchar email "255, nullable"
+        boolean email_verified "not null, server default false"
+        timestamptz created_at "not null, server default now()"
+        timestamptz updated_at "not null, server default now()"
     }
 
     RETAILERS {
@@ -311,7 +333,26 @@ erDiagram
         timestamptz updated_at "not null, server default now()"
     }
 
+    AGENT_RUN_STEPS {
+        uuid id PK
+        uuid run_id FK "not null, index"
+        integer step_index "not null, CHECK >= 0, unique per run"
+        varchar kind "20, not null, CHECK llm or tool"
+        varchar tool_name "100, nullable"
+        varchar tool_call_id "200, nullable"
+        varchar status "20, not null, ORM default pending"
+        json arguments "nullable"
+        json result_summary "nullable"
+        json error "nullable"
+        integer latency_ms "nullable, CHECK >= 0"
+        integer input_tokens "nullable, CHECK >= 0"
+        integer output_tokens "nullable, CHECK >= 0"
+        timestamptz created_at "not null, server default now()"
+    }
+
     USERS |o--o{ SHOPPING_SESSIONS : "user_id ON DELETE SET NULL"
+    USERS ||--o{ PASSWORD_RESET_OTPS : "user_id ON DELETE CASCADE"
+    USERS ||--o{ EXTERNAL_IDENTITIES : "user_id ON DELETE CASCADE"
     USERS ||--o{ WISHLIST_ITEMS : "user_id ON DELETE CASCADE"
     USERS ||--o{ SHIPPING_PROFILES : "user_id ON DELETE CASCADE"
     RETAILERS ||--o{ PRODUCT_LISTINGS : "retailer_id ON DELETE RESTRICT"
@@ -322,6 +363,7 @@ erDiagram
     PRODUCT_LISTINGS |o--o{ SEARCH_RESULTS : "listing_id ON DELETE SET NULL"
     SHOPPING_SESSIONS ||--o{ SEARCH_RESULTS : "session_id ON DELETE CASCADE"
     SHOPPING_SESSIONS ||--o{ AGENT_RUNS : "session_id ON DELETE CASCADE"
+    AGENT_RUNS ||--o{ AGENT_RUN_STEPS : "run_id ON DELETE CASCADE"
     PRODUCTS ||--o{ PRODUCT_ATTRIBUTE_EVIDENCE : "product_id ON DELETE CASCADE"
     PRODUCT_LISTINGS |o--o{ PRODUCT_ATTRIBUTE_EVIDENCE : "listing_id ON DELETE SET NULL"
     PRODUCTS ||--o{ PRODUCT_IDENTIFIERS : "product_id ON DELETE CASCADE"
@@ -351,6 +393,8 @@ timestamps. `search_results` joins sessions and listings with ranking payload.
 | Parent | Child | FK column | Nullable | `ON DELETE` | ORM cascade | Cardinality |
 | --- | --- | --- | --- | --- | --- | --- |
 | `users` | `shopping_sessions` | `user_id` | yes | `SET NULL` | delete-orphan | one user → many sessions; a session may have no user |
+| `users` | `password_reset_otps` | `user_id` | no | `CASCADE` | delete-orphan | one user → many password-reset OTP challenges |
+| `users` | `external_identities` | `user_id` | no | `CASCADE` | delete-orphan | one user → many linked external identities (unique provider+subject) |
 | `users` | `wishlist_items` | `user_id` | no | `CASCADE` | delete-orphan | one user → many wishlist items |
 | `users` | `shipping_profiles` | `user_id` | no | `CASCADE` | delete-orphan | one user → many profiles |
 | `retailers` | `product_listings` | `retailer_id` | no | `RESTRICT` | none | one retailer → many listings |
@@ -412,9 +456,76 @@ Purpose: account and authentication record.
 | `created_at` | timestamptz | no | `now()` | |
 | `updated_at` | timestamptz | no | `now()` | ORM `onupdate=now()` |
 
-Relationships: has many shopping sessions, wishlist items, shipping profiles.
+Relationships: has many shopping sessions, wishlist items, shipping profiles,
+password-reset OTP challenges and external identities.
 Indexes: PK, unique email index. Notes: email case-insensitive uniqueness is
 enforced by application lookups, not a functional unique index.
+
+### `password_reset_otps`
+
+Purpose: short-lived, single-use password-reset OTP challenges.
+
+| Column | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | uuid | no | ORM `uuid4` | PK |
+| `user_id` | uuid | no | — | FK → `users.id`, `ON DELETE CASCADE` |
+| `otp_hash` | varchar(64) | no | — | Keyed HMAC-SHA256 of user id + OTP; never plaintext |
+| `expires_at` | timestamptz | no | — | Indexed (`ix_password_reset_otps_expires_at`) |
+| `used_at` | timestamptz | yes | — | Set atomically on completion or when superseded |
+| `attempts` | integer | no | `0` | CHECK `attempts >= 0`; incremented atomically per verification |
+| `requester_ip_hash` | varchar(64) | yes | — | Keyed HMAC-SHA256 of requester IP, never raw IP |
+| `created_at` | timestamptz | no | `now()` | Used for cooldown and sliding request windows |
+
+Indexes: PK, `ix_password_reset_otps_user_created (user_id, created_at)`,
+`ix_password_reset_otps_ip_created (requester_ip_hash, created_at)`,
+`ix_password_reset_otps_expires_at (expires_at)`. No `updated_at`.
+Relationships: many OTP rows belong to one user. OTP deletion is owned by the
+user (`CASCADE`, `delete-orphan`). Expired rows older than the configured
+retention are deleted opportunistically on request; there is no scheduled job.
+
+### `external_identities`
+
+Purpose: external OIDC identity link (currently Google) to a local user. Added
+in revision `n5e6f7a8b9c0`.
+
+| Column | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | uuid | no | ORM `uuid4` | PK |
+| `user_id` | uuid | no | — | FK → `users.id`, `ON DELETE CASCADE`, indexed |
+| `provider` | varchar(32) | no | — | Provider key, e.g. `google`; CHECK non-blank |
+| `subject` | varchar(255) | no | — | Provider-issued stable subject (`sub`); CHECK non-blank |
+| `email` | varchar(255) | yes | — | Last verified provider email (informational) |
+| `email_verified` | boolean | no | database `false` | Verified email flag at last login |
+| `created_at` | timestamptz | no | `now()` | |
+| `updated_at` | timestamptz | no | `now()` | ORM `onupdate=now()` |
+
+Constraints/indexes: PK; unique
+`uq_external_identities_provider_subject (provider, subject)`; non-blank checks
+on `provider` and `subject`; `ix_external_identities_user_id (user_id)`.
+Relationships: many external identities belong to one user; deleted with the
+user through `ON DELETE CASCADE` and ORM `delete-orphan`. The provider+subject
+pair is the stable login key; email is not unique and is not used to auto-link
+existing password accounts.
+
+### `consumed_oidc_nonces`
+
+Purpose: one-time server-side replay protection for verified OIDC ID-token
+nonces (currently Google). Added in revision `o6f7a8b9c0d1`.
+
+| Column | Type | Null | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | uuid | no | ORM `uuid4` | PK |
+| `provider` | varchar(32) | no | — | Provider key, e.g. `google`; CHECK non-blank |
+| `nonce_hash` | varchar(64) | no | — | Keyed HMAC-SHA256 hex digest of `provider` + `nonce`; CHECK length = 64 |
+| `expires_at` | timestamptz | no | — | Verified ID-token `exp` timestamp; indexed for expiry cleanup |
+| `created_at` | timestamptz | no | `now()` | |
+
+Constraints/indexes: PK; unique
+`uq_consumed_oidc_nonces_provider_nonce_hash (provider, nonce_hash)`; non-blank
+check on `provider`; exact-length check on `nonce_hash`;
+`ix_consumed_oidc_nonces_expires_at (expires_at)`. Expired rows (`expires_at <= now`)
+are deleted automatically during subsequent nonce consumption so records do not
+accumulate indefinitely.
 
 ### `retailers`
 
@@ -713,8 +824,11 @@ treats Redis as authoritative.
   `d4a7b2c9e1f3` (rejected identifier observations) → `e5b8c1d4f2a6`
   (user role) → `f6c2d9a1b4e8` (retailer ingestion persistence) →
   `g7d3e0b2c5f9` (ingestion attempt leases) → `h8e4f1c3d6a2`
-  (normalization completion) → `i9f5a2d7c4b1` (retailer adapter slug).
-  Head: `i9f5a2d7c4b1`.
+  (normalization completion) → `i9f5a2d7c4b1` (retailer adapter slug) →
+  `j1a2b3c4d5e6` (landed-cost estimates) → `k2b3c4d5e6f7`
+  (price-observation integrity) → `l3c4d5e6f7a8` (agent run steps) →
+  `m4d5e6f7a8b9` (password-reset OTP challenges).
+  Head: `m4d5e6f7a8b9`.
 - Compose runs `alembic upgrade head` on every backend start.
 - `compare_type=True` is enabled. Downgrade paths exist but are not covered by
   the test suite.
@@ -752,17 +866,19 @@ data until the TTL expires. See the caching section of the
 
 Checked against the ORM models and the Alembic head:
 
-- 18 ORM model classes ↔ 18 application tables at head `j1a2b3c4d5e6`: the
+- 21 ORM model classes ↔ 21 application tables at head `n5e6f7a8b9c0`: the
   original 10 (`users`, `retailers`, `products`, `product_listings`,
   `price_history`, `shopping_sessions`, `search_results`, `wishlist_items`,
-  `shipping_profiles`, `agent_runs`), seven normalization/ingestion tables, and
-  `landed_cost_estimates`.
+  `shipping_profiles`, `agent_runs`), `agent_run_steps`, nine
+  normalization/ingestion tables, `landed_cost_estimates`,
+  `password_reset_otps` and `external_identities`.
 - Every FK, `ON DELETE` action, unique constraint and index in this document
   comes from the model definitions and the migrations.
 - Later revisions add the wishlist timestamps, the A2.6 normalization tables,
   the A2.7 ingestion tables, the user role and the retailer adapter slug,
-  product/listing identity columns, and the landed-cost estimate table. They
-  are additive except for constraint extensions.
+  product/listing identity columns, the landed-cost estimate table, agent run
+  steps, price-observation integrity, password-reset OTP challenges and external
+  identities. They are additive except for constraint extensions.
 - **No model/migration discrepancies found at head.** The A2.6-A2.7 tables and the extended columns above are included in the complete ERD; the earlier two-revision description now refers to the original catalogue schema only. The distinction worth
   remembering is not a discrepancy but a design fact: ORM-side defaults are not
   present as database defaults.

@@ -3,11 +3,13 @@ import React, { useEffect } from 'react';
 
 import SignInScreen from '@/components/patterns/sign-in';
 import { useApp } from '@/context/AppContext';
+import { useGoogleSignIn } from '@/hooks/use-google-auth';
 
 export default function SignInRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
   const { isAuthenticated, login, completeOnboarding } = useApp();
+  const { signInWithGoogle } = useGoogleSignIn();
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -34,6 +36,11 @@ export default function SignInRoute() {
         },
         signUp: () => {
           router.replace('/sign-up');
+        },
+        socialSignIn: async (provider) => {
+          if (provider !== 'Google') return;
+          await signInWithGoogle();
+          completeOnboarding();
         },
       }}
     />

@@ -1,3 +1,4 @@
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -5,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.cache.service import CacheService
+from app.core.config import settings
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.roles import UserRole
 from app.core.security import decode_access_token
@@ -12,6 +14,7 @@ from app.db.session import AsyncSessionLocal, get_db
 from app.integrations.retailer import DEFAULT_ADAPTER_REGISTRY, AdapterRegistry
 from app.models import User
 from app.repositories import UserRepository
+from app.services.google_auth import GoogleTokenVerifier
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -76,6 +79,19 @@ async def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return AsyncSessionLocal
 
 
+@lru_cache
+def _default_google_verifier() -> GoogleTokenVerifier:
+    return GoogleTokenVerifier(
+        settings.google_client_id_list,
+        cache_ttl_seconds=settings.google_jwks_cache_ttl_seconds,
+        require_nonce=settings.google_require_nonce,
+    )
+
+
+async def get_google_verifier() -> GoogleTokenVerifier:
+    return _default_google_verifier()
+
+
 async def get_adapter_registry() -> AdapterRegistry:
     return DEFAULT_ADAPTER_REGISTRY
 
@@ -98,6 +114,7 @@ __all__ = [
     "get_cache",
     "get_current_user",
     "get_db",
+    "get_google_verifier",
     "get_session_factory",
     "require_role",
 ]

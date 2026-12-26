@@ -470,3 +470,29 @@ async def test_redis_client_recovers_after_pool_disconnect(redis_client):
     await redis_client.connection_pool.disconnect()
 
     assert await redis_client.ping() is True
+
+
+async def test_redis_rate_limit_enforces_and_expires(live_cache):
+    key = "v1:rate_limit:auth_google:test-ip-hash"
+
+    first_count, first_ttl = await live_cache.increment_rate_limit(
+        key,
+        window_seconds=2,
+    )
+    second_count, second_ttl = await live_cache.increment_rate_limit(
+        key,
+        window_seconds=2,
+    )
+
+    assert first_count == 1
+    assert second_count == 2
+    assert 1 <= first_ttl <= 2
+    assert 1 <= second_ttl <= 2
+
+    await asyncio.sleep(2.1)
+
+    after_expiry, _ = await live_cache.increment_rate_limit(
+        key,
+        window_seconds=2,
+    )
+    assert after_expiry == 1

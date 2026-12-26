@@ -20,6 +20,7 @@ import {
   type UserRead,
   type UserRole,
 } from '@/api';
+import { completeGoogleLogin } from '@/lib/google-auth';
 import { decodeJwtPayload, isTokenExpired } from '@/lib/jwt';
 import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
 import { canManageCatalogue } from '@/lib/roles';
@@ -56,6 +57,7 @@ interface AppContextValue {
   health: HealthState;
   checkHealth: (overrideUrl?: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: (idToken: string, nonce: string) => Promise<void>;
   register: (
     email: string,
     password: string,
@@ -340,6 +342,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [apiBaseUrl, trustedOrigin],
   );
 
+  const loginWithGoogle = useCallback(
+    async (idToken: string, nonce: string) => {
+      const origin = apiOrigin(apiBaseUrl);
+      if (trustedOrigin !== origin) {
+        throw new Error('Trust this API origin before signing in.');
+      }
+
+      await completeGoogleLogin(idToken, nonce, {
+        origin,
+        api: (payload) => authApi.google(payload),
+        storage: authStorage,
+        configure: (config) => configureApiClient(config),
+        setSession: (nextToken, tokenOrigin) => {
+          setToken(nextToken);
+          setTokenOrigin(tokenOrigin);
+        },
+        decodeSubject: (nextToken) =>
+          decodeJwtPayload(nextToken)?.sub ?? null,
+        loadProfile: async (userId) => {
+          try {
+            setUser(await usersApi.get(userId));
+          } catch {
+            // Token is valid even if profile fetch momentarily fails.
+          }
+        },
+      });
+
+      storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
+      setNeedsTour(false);
+    },
+    [apiBaseUrl, trustedOrigin],
+  );
+
   const register = useCallback(
     async (email: string, password: string, fullName?: string) => {
       const origin = apiOrigin(apiBaseUrl);
@@ -396,6 +431,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       health,
       checkHealth,
       login,
+      loginWithGoogle,
       register,
       logout,
       refreshUser,
@@ -423,6 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       health,
       checkHealth,
       login,
+      loginWithGoogle,
       register,
       logout,
       refreshUser,

@@ -13,6 +13,7 @@ import AppTabs from '@/components/app-tabs';
 import { Colors } from '@/constants/theme';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { completeWebAuthSession } from '@/lib/google-auth-web';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -51,6 +52,15 @@ const PUBLIC_AUTH_ROUTES = new Set([
   '/login',
 ]);
 
+// Mounted before OnboardingGate so the popup completes the Expo auth redirect
+// before any route redirect changes the URL that Expo verifies.
+function WebBrowserAuthCompletion() {
+  useEffect(() => {
+    completeWebAuthSession();
+  }, []);
+  return null;
+}
+
 function OnboardingGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -80,6 +90,7 @@ export default function RootLayout() {
       <ThemeProvider
         value={colorScheme === 'dark' ? StudioDarkTheme : StudioLightTheme}>
         <AppProvider>
+          <WebBrowserAuthCompletion />
           <OnboardingGate>
             <AppTabs />
           </OnboardingGate>

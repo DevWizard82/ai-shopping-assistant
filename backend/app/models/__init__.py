@@ -92,6 +92,131 @@ class User(UUIDMixin, TimestampMixin, Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    password_reset_otps: Mapped[list["PasswordResetOtp"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    external_identities: Mapped[list["ExternalIdentity"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+
+class PasswordResetOtp(UUIDMixin, Base):
+    __tablename__ = "password_reset_otps"
+
+    __table_args__ = (
+        CheckConstraint(
+            "attempts >= 0",
+            name="ck_password_reset_otps_attempts",
+        ),
+        Index(
+            "ix_password_reset_otps_user_created",
+            "user_id",
+            "created_at",
+        ),
+        Index(
+            "ix_password_reset_otps_ip_created",
+            "requester_ip_hash",
+            "created_at",
+        ),
+        Index("ix_password_reset_otps_expires_at", "expires_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    otp_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default="0",
+        nullable=False,
+    )
+    requester_ip_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    user: Mapped["User"] = relationship(back_populates="password_reset_otps")
+
+
+class ExternalIdentity(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "external_identities"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "subject",
+            name="uq_external_identities_provider_subject",
+        ),
+        CheckConstraint(
+            "length(trim(provider)) > 0",
+            name="ck_external_identities_provider_not_blank",
+        ),
+        CheckConstraint(
+            "length(trim(subject)) > 0",
+            name="ck_external_identities_subject_not_blank",
+        ),
+        Index("ix_external_identities_user_id", "user_id"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(255))
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
+    )
+
+    user: Mapped["User"] = relationship(back_populates="external_identities")
+
+
+class ConsumedOidcNonce(UUIDMixin, Base):
+    __tablename__ = "consumed_oidc_nonces"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "nonce_hash",
+            name="uq_consumed_oidc_nonces_provider_nonce_hash",
+        ),
+        CheckConstraint(
+            "length(trim(provider)) > 0",
+            name="ck_consumed_oidc_nonces_provider_not_blank",
+        ),
+        CheckConstraint(
+            "length(trim(nonce_hash)) = 64",
+            name="ck_consumed_oidc_nonces_nonce_hash_len",
+        ),
+        Index("ix_consumed_oidc_nonces_expires_at", "expires_at"),
+    )
+
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    nonce_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
 class Retailer(UUIDMixin, TimestampMixin, Base):

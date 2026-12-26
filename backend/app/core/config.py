@@ -35,6 +35,29 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=30, gt=0)
     password_reset_expire_minutes: int = Field(default=30, gt=0)
 
+    # One-time password reset codes.
+    password_reset_otp_expire_minutes: int = Field(default=10, gt=0)
+    password_reset_otp_max_attempts: int = Field(default=5, ge=1, le=20)
+    password_reset_otp_resend_cooldown_seconds: int = Field(
+        default=60, ge=0, le=3600
+    )
+    password_reset_otp_max_requests_per_account: int = Field(default=5, ge=1)
+    password_reset_otp_max_requests_per_ip: int = Field(default=20, ge=1)
+    password_reset_otp_request_window_minutes: int = Field(default=60, gt=0)
+    password_reset_otp_retention_hours: int = Field(default=24, gt=0)
+
+    # Google Sign-In: comma-separated OAuth client IDs accepted as ID-token
+    # audiences (web, iOS and Android clients as configured).
+    google_client_ids: str | None = None
+    google_require_nonce: bool = True
+    google_jwks_cache_ttl_seconds: int = Field(
+        default=21600, ge=0, le=86400
+    )
+    google_auth_rate_limit_requests: int = Field(default=15, ge=1, le=500)
+    google_auth_rate_limit_window_seconds: int = Field(
+        default=60, ge=1, le=86400
+    )
+
     # Frontend base URL & optional SMTP configuration for password reset emails.
     frontend_url: str = "http://localhost:8081"
     smtp_host: str | None = None
@@ -60,7 +83,14 @@ class Settings(BaseSettings):
     cache_socket_timeout_seconds: float = Field(default=1.0, gt=0)
     cache_socket_connect_timeout_seconds: float = Field(default=1.0, gt=0)
 
-    @field_validator("redis_url", "smtp_host", "smtp_user", "smtp_password", mode="before")
+    @field_validator(
+        "redis_url",
+        "smtp_host",
+        "smtp_user",
+        "smtp_password",
+        "google_client_ids",
+        mode="before",
+    )
     @classmethod
     def _blank_optional_str_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -79,6 +109,16 @@ class Settings(BaseSettings):
     @property
     def cache_configured(self) -> bool:
         return self.cache_enabled and self.redis_url is not None
+
+    @property
+    def google_client_id_list(self) -> list[str]:
+        if not self.google_client_ids:
+            return []
+        return [
+            client_id.strip()
+            for client_id in self.google_client_ids.split(",")
+            if client_id.strip()
+        ]
 
 
 @lru_cache

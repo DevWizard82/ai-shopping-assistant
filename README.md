@@ -60,7 +60,7 @@ and conversation continuity uses up to the last 3 completed runs in the session.
 
 The repository also contains an Expo (React Native) frontend under
 [`frontend/`](frontend/). It is a working MVP with five primary destinations
-(Home, Explore, Ask AI, My List, Profile), JWT authentication, onboarding and
+(Home, Explore, Ask AI, My List, Profile), JWT authentication, email-OTP password recovery, Google Sign-In, onboarding and
 auth screens, and a typed API client for the existing catalogue and user APIs. It consumes the normalized
 catalogue read endpoints, product matching, the retailer search/ingestion
 workflow and the landed-cost estimate API. No production retailer adapter is
@@ -91,15 +91,15 @@ Detailed technical documentation lives in [`docs/`](docs/README.md):
 | Area | Status | Notes |
 | --- | --- | --- |
 | Backend REST API | **Implemented** | Products, retailers, listings, users, shopping sessions, wishlist, shipping profiles, price history, search results and agent-run records |
-| Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, per-user checks on user-owned resources |
+| Authentication and ownership | **Implemented** | Argon2id password hashing, JWT access tokens, email-OTP password recovery with rate limits and single-use atomic challenges, Google Sign-In ID-token verification for web/iOS/Android client IDs, per-user checks on user-owned resources |
 | Async persistence | **Implemented** | SQLAlchemy 2, `asyncpg`, PostgreSQL 17 |
 | Redis caching | **Implemented (optional)** | Read-through cache for product, listing and retailer reads, with a `NullCache` fallback |
-| Alembic migrations | **Implemented** | Twelve revisions through `l3c4d5e6f7a8`: catalogue, wishlist timestamps, user roles, normalization, identifiers, retailer ingestion, leases, adapter slug, landed-cost estimates, price-observation integrity and agent run steps |
+| Alembic migrations | **Implemented** | Fourteen revisions through `n5e6f7a8b9c0`: catalogue, wishlist timestamps, user roles, normalization, identifiers, retailer ingestion, leases, adapter slug, landed-cost estimates, price-observation integrity, agent run steps, password-reset OTP challenges and external identities |
 | Domain primitives | **Implemented** | `Money`, normalization and matching contracts, pricing statistics/comparison/deal evaluation and the deterministic landed-cost calculator, used by the corresponding services |
 | Docker Compose stack | **Implemented** | Backend, PostgreSQL, Redis and an optional pgAdmin service |
 | Automated tests | **Implemented** | Fast SQLite unit/API tests, PostgreSQL integration tests and live Redis cache tests |
 | AI agent execution (A5) | **Implemented (bounded MVP)** | Authenticated owner-scoped run execution, LangGraph tool loop, persisted `agent_runs`/`agent_run_steps`, deterministic pricing/landed-cost tools, rate/concurrency limits, Ask AI frontend integration |
-| Expo frontend | **Implemented (MVP)** | Home, Explore, Ask AI, My List and Profile destinations plus onboarding/auth screens; typed API client |
+| Expo frontend | **Implemented (MVP)** | Home, Explore, Ask AI, My List and Profile destinations plus onboarding/auth screens; typed API client; Google Sign-In and email-OTP recovery |
 | Frontend ↔ backend integration | **Partial** | Catalogue (normalized attributes, offers, matching, retailer integration, landed-cost estimates/history/insight), auth, sessions, wishlist and account use real APIs; retailer adapters, customs rules and FX rates are not populated |
 | Shopping Intelligence | **Partial** | Product normalization, matching, retailer ingestion, normalized catalogue reads, deterministic landed-cost estimation and pricing-intelligence domains implemented; Moroccan customs rules and live FX/shipping data remain empty, and shopping-session intelligence, reliability and ranking are planned |
 | Pricing Intelligence | **Partial** | Price-observation integrity, exact statistics, comparable offers, deal-evaluation domain and target-only landed-cost insight API/frontend implemented; no dedicated statistics/deal API or UI |
@@ -348,6 +348,11 @@ AGENT_MAX_CONCURRENT_RUNS_PER_USER=1
 AGENT_RATE_LIMIT_REQUESTS=10
 AGENT_RATE_LIMIT_WINDOW_SECONDS=60
 AGENT_MAX_INPUT_CHARS=4000
+
+# Google Sign-In (leave GOOGLE_CLIENT_IDS empty to disable it; see setup guide below)
+GOOGLE_CLIENT_IDS=
+GOOGLE_REQUIRE_NONCE=true
+GOOGLE_JWKS_CACHE_TTL_SECONDS=21600
 ```
 
 Notes:
@@ -575,9 +580,13 @@ All commands run from `backend/`:
 # Fast unit/API tests only (no PostgreSQL required)
 uv run pytest -m "not integration"
 
-# Authentication and token tests
+# Authentication, token, password-reset and Google Sign-In tests
 uv run pytest tests/test_auth_api.py tests/test_auth_tokens_api.py \
-  tests/test_jwt.py tests/test_security.py
+  tests/test_jwt.py tests/test_security.py tests/test_password_reset.py \
+  tests/test_password_reset_otp.py tests/test_google_auth.py
+
+# PostgreSQL Google Sign-In integration tests
+TEST_DATABASE_URL=... uv run pytest tests/integration/test_postgres_google_auth.py
 
 # Authorization and ownership tests
 uv run pytest tests/test_authorization.py tests/test_authorization_ownership.py
@@ -644,6 +653,14 @@ The app defaults to `http://localhost:8000/api/v1`. Override it with
 `:8081` is allowed by the development CORS origin list; a physical device needs
 the computer’s LAN address instead of `localhost`.
 
+Google Sign-In client IDs come from `frontend/.env` (template:
+`frontend/.env.example`). They are public OAuth client IDs, not secrets, and Expo
+inlines `EXPO_PUBLIC_*` values at build time, so restart the dev server with
+`npx expo start -c` (and rebuild native builds) after changing them. Without the
+platform client ID the email/password screen still works and the Google button
+shows a configuration notice instead of opening Google. See
+[Google Sign-In setup](#google-sign-in-setup).
+
 <a name="api-reference"></a>
 
 ## 📡 API Reference
@@ -669,7 +686,7 @@ the running application: [Swagger UI](http://localhost:8000/docs) ·
 | Resource | Endpoints | Notes |
 | --- | --- | --- |
 | Health | `GET /health` | Returns `{"status":"healthy","service":"AI Shopping Assistant API"}` |
-| Authentication | `POST /auth/register`<br>`POST /auth/login` | Register returns the public user; login returns a Bearer access token |
+| Authentication | `POST /auth/register`<br>`POST /auth/login`<br>`POST /auth/password-reset/request`<br>`POST /auth/password-reset/verify`<br>`POST /auth/password-reset/complete`<br>`POST /auth/forgot-password` (legacy)<br>`POST /auth/reset-password` (legacy) | Register returns the public user; login returns a Bearer access token. The OTP flow emails a 6-digit code, returns a short-lived reset token after verification, then sets the new password. Legacy link endpoints remain for compatibility. |
 | Products | `POST /products/`<br>`GET /products/`<br>`GET /products/{product_id}`<br>`PATCH /products/{product_id}`<br>`DELETE /products/{product_id}` | List supports `skip` / `limit` |
 | Retailers | `POST /retailers/`<br>`GET /retailers/`<br>`GET /retailers/{retailer_id}`<br>`PATCH /retailers/{retailer_id}`<br>`DELETE /retailers/{retailer_id}` | List supports `skip` / `limit` |
 | Listings | `POST /listings/`<br>`GET /listings/`<br>`GET /listings/search?q=`<br>`GET /listings/product/{product_id}`<br>`GET /listings/{listing_id}`<br>`PATCH /listings/{listing_id}`<br>`DELETE /listings/{listing_id}` | List supports `skip` / `limit`; search requires `q` and accepts `limit` |
@@ -822,6 +839,27 @@ your local `.env`.
 | `JWT_SECRET_KEY` | Backend | Secret used to sign access tokens. **Required**, at least 32 characters. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `JWT_ALGORITHM` | Backend | JWT signing algorithm: `HS256` (default), `HS384` or `HS512` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | Access-token lifetime in minutes (default `30`) |
+| `PASSWORD_RESET_EXPIRE_MINUTES` | Backend | Legacy reset-link lifetime in minutes (default `30`) |
+| `PASSWORD_RESET_OTP_EXPIRE_MINUTES` | Backend | OTP lifetime in minutes (default `10`) |
+| `PASSWORD_RESET_OTP_MAX_ATTEMPTS` | Backend | Maximum verification attempts per OTP (default `5`, range `1..20`) |
+| `PASSWORD_RESET_OTP_RESEND_COOLDOWN_SECONDS` | Backend | Minimum seconds between OTP requests per account (default `60`) |
+| `PASSWORD_RESET_OTP_MAX_REQUESTS_PER_ACCOUNT` | Backend | OTP requests per account within the request window (default `5`) |
+| `PASSWORD_RESET_OTP_MAX_REQUESTS_PER_IP` | Backend | OTP requests per client IP hash within the request window (default `20`) |
+| `PASSWORD_RESET_OTP_REQUEST_WINDOW_MINUTES` | Backend | Rate-limit window for OTP requests in minutes (default `60`) |
+| `PASSWORD_RESET_OTP_RETENTION_HOURS` | Backend | Expired OTP cleanup threshold in hours (default `24`) |
+| `FRONTEND_URL` | Backend | Frontend base URL used by the legacy reset-link email (default `http://localhost:8081`) |
+| `SMTP_HOST` | Backend | SMTP host for delivery. Leave empty for log mode (no email sent); SMTP is required for real OTP delivery |
+| `SMTP_PORT` | Backend | SMTP port (default `587`) |
+| `SMTP_USER` / `SMTP_PASSWORD` | Backend | Optional SMTP credentials; never commit or expose them |
+| `SMTP_FROM_EMAIL` | Backend | Sender address for reset emails (default `no-reply@shopai.ma`) |
+| `SMTP_USE_TLS` | Backend | Enable STARTTLS for SMTP (default `true`) |
+| `GOOGLE_CLIENT_IDS` | Backend | Comma-separated Google OAuth client IDs accepted as ID-token audiences (web, iOS, Android). Empty/blank disables the endpoint with `503` |
+| `GOOGLE_REQUIRE_NONCE` | Backend | Require the ID-token `nonce` claim to match the request nonce (default `true`) |
+| `GOOGLE_JWKS_CACHE_TTL_SECONDS` | Backend | Google signing-certificate cache lifetime in seconds (default `21600`, range `0..86400`) |
+| `EXPO_PUBLIC_API_URL` | Frontend | API base URL (default `http://localhost:8000/api/v1`), inlined at build time |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Frontend | Web Google OAuth client ID (public, not a secret) |
+| `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` | Frontend | iOS Google OAuth client ID (public, not a secret) |
+| `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` | Frontend | Android Google OAuth client ID (public, not a secret) |
 | `FX_MAX_AGE_SECONDS` | Backend | Maximum accepted exchange-rate age for landed-cost estimates (default `86400`); no universal freshness window exists |
 | `REDIS_URL` | Backend / Compose | Optional Redis URL. Unset or empty disables caching. Compose injects `redis://redis:6379/0`; host runs use `redis://localhost:6379/0` |
 | `CACHE_ENABLED` | Backend | Enables caching when `REDIS_URL` is set (default `true`) |
@@ -849,10 +887,198 @@ Important details:
   endpoint keeps working. The client also reads optional
   `CACHE_SOCKET_TIMEOUT_SECONDS` and `CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS`
   (default `1.0` each).
+- Password-reset OTPs are delivered only when `SMTP_HOST` and the SMTP settings
+  are configured; in log mode the code is not logged and no mail is sent. The
+  email service uses the same SMTP configuration as the legacy reset link. OTPs
+  are stored only as keyed hashes, expire after
+  `PASSWORD_RESET_OTP_EXPIRE_MINUTES`, allow at most
+  `PASSWORD_RESET_OTP_MAX_ATTEMPTS` verification attempts, and are rate-limited
+  per account, per IP and by resend cooldown. SMTP delivery failures leave no
+  usable OTP and still return the generic anti-enumeration response.
+- Google Sign-In is disabled until `GOOGLE_CLIENT_IDS` contains at least one real
+  OAuth client ID; until then `POST /api/v1/auth/google` returns `503`. The
+  frontend needs the matching platform variable (`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`,
+  `..._IOS_...` or `..._ANDROID_...`) in `frontend/.env`. Never put a Google
+  client secret in the frontend: the app uses the ID-token flow only, and the
+  backend verifies tokens against Google's public certificates.
+- `GOOGLE_REQUIRE_NONCE` defaults to `true` and the frontend always generates and
+  sends a nonce; only set it to `false` for a non-browser/legacy client that
+  cannot send one (doing so weakens replay binding). Google certificate refresh
+  on an unknown key ID is throttled for 30 seconds; cache expiry/fetch failures
+  return `503` rather than accepting an unverified token.
 - Compose interpolates the whole file before applying profiles, so `PGADMIN_EMAIL`
   and `PGADMIN_PASSWORD` are required by any `docker compose` command, even when
   pgAdmin is not started.
 - `.env` is git-ignored. Never commit real credentials.
+
+<a name="google-sign-in-setup"></a>
+
+## 🔑 Google Sign-In Setup
+
+This is the mandatory manual Google Cloud Console step for the implemented
+Google Sign-In flow. No client IDs, client secrets, or credentials are committed
+to the repository. The backend verifies Google ID tokens; the frontend never
+sends an email or name to `/auth/google` and never holds a client secret.
+
+### 1. Create the Google Cloud project and consent screen
+
+1. Open <https://console.cloud.google.com/> and create or select a project.
+2. Go to **APIs & Services → OAuth consent screen**. Choose **External** (or
+   **Internal** for a Google Workspace organization), set the app name, support
+   email and developer contact, and add the `openid`, `email` and `profile`
+   scopes (the Expo provider requests profile and email by default).
+3. While the app is in **Testing**, add every Google account you will test with
+   under **Test users**. Publish the app before letting arbitrary users sign in.
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
+   Create one client for each platform you run.
+
+### 2. Create the OAuth clients and register exact URIs/origins
+
+**Web application** (used by Expo Web and `npm run web` on port 8081):
+
+- **Authorized JavaScript origins:** `http://localhost:8081` for development;
+  add your production web origin (for example `https://app.example.com`).
+- **Authorized redirect URIs:** `http://localhost:8081` for development; add the
+  same production origin. Expo AuthSession uses the browser's current origin as
+  the redirect URI (root path, no trailing slash, no `/callback` path). If your
+  Expo web server uses another host or port, register that exact origin
+  (scheme, host and port must match).
+
+**iOS** (development/production build, not Expo Go):
+
+- Choose your app identifier (for example `com.example.shopai`) and set it as
+  `expo.ios.bundleIdentifier` in `frontend/app.json`. The current `app.json` has
+  no bundle identifier, so this is required before a native build can use an iOS
+  client ID.
+- Create an **iOS** OAuth client with that bundle ID. Copy its client ID to
+  `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
+- Expo AuthSession's default native redirect is
+  `<applicationId>:/oauthredirect`, so for that example it is
+  `com.example.shopai:/oauthredirect`. Add the application ID to the Expo
+  `scheme` (for example `"scheme": ["frontend", "com.example.shopai"]`) so the
+  OS returns the browser redirect to the app, then create a development build
+  (`npx expo prebuild` / `npx expo run:ios` or EAS Build). Rebuild after changing
+  native identifiers; Expo Go does not use your bundle ID.
+
+**Android** (development/production build, not Expo Go):
+
+- Set `expo.android.package` in `frontend/app.json` (for example
+  `com.example.shopai`) and register the SHA-1 fingerprint(s) of the certificate
+  you sign with (debug and release certificates are different).
+- Create an **Android** OAuth client with that package name and SHA-1. Copy its
+  client ID to `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`.
+- Its default native redirect is also
+  `<applicationId>:/oauthredirect` (for example
+  `com.example.shopai:/oauthredirect`); register the same scheme in the Expo
+  config and rebuild. The exact native redirect/deep-link acceptance must be
+  confirmed on a real build because iOS/Android OAuth clients bind the bundle
+  ID/package and signing certificate rather than a web-style redirect list.
+
+### 3. Configure the backend
+
+In the repository-root `.env` (for Docker Compose) or `backend/.env` (local
+Uvicorn):
+
+```dotenv
+GOOGLE_CLIENT_IDS=1234567890-web.apps.googleusercontent.com,1234567890-ios.apps.googleusercontent.com,1234567890-android.apps.googleusercontent.com
+GOOGLE_REQUIRE_NONCE=true
+GOOGLE_JWKS_CACHE_TTL_SECONDS=21600
+GOOGLE_AUTH_RATE_LIMIT_REQUESTS=15
+GOOGLE_AUTH_RATE_LIMIT_WINDOW_SECONDS=60
+```
+
+- `GOOGLE_CLIENT_IDS` is a comma-separated allowlist of every client ID whose
+  tokens you accept (web, iOS and Android). Spaces around entries are ignored.
+  Leave it empty only to disable Google Sign-In (`503` from `/auth/google`).
+- `GOOGLE_REQUIRE_NONCE=true` is the default and matches the frontend, which
+  always generates a random nonce. Do not disable it for the frontend.
+- `GOOGLE_AUTH_RATE_LIMIT_REQUESTS` (default `15`) and
+  `GOOGLE_AUTH_RATE_LIMIT_WINDOW_SECONDS` (default `60`) control per-IP rate
+  limiting on `POST /api/v1/auth/google` (uses Redis when configured, with an
+  in-memory fallback when Redis is unavailable).
+- Ensure database migrations are up to date (`alembic upgrade head`, which runs
+  automatically in Docker Compose) so `external_identities` and
+  `consumed_oidc_nonces` exist.
+- Restart the backend after changing `.env`. With Compose:
+  `docker compose up -d --force-recreate backend`; with local Uvicorn stop and
+  restart the process. A plain reload of the browser does not reload backend
+  settings.
+
+### 4. Configure the frontend
+
+```bash
+cd frontend
+cp .env.example .env
+```
+
+```dotenv
+EXPO_PUBLIC_API_URL=http://localhost:8000/api/v1
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=1234567890-web.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=1234567890-ios.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=1234567890-android.apps.googleusercontent.com
+```
+
+These are public OAuth client IDs, not secrets. Expo inlines `EXPO_PUBLIC_*`
+values at build time: restart with `npx expo start -c` after editing
+`frontend/.env`, and rebuild native binaries when native env values change.
+Without the current platform's client ID, tapping Google shows a
+"Google Sign-In is not configured ... Set EXPO_PUBLIC_GOOGLE_..._CLIENT_ID"
+notice and never opens Google.
+
+### 5. Verify the real flow
+
+1. Start the backend (with `GOOGLE_CLIENT_IDS` set) and the frontend web app
+   (`npm run web`, default <http://localhost:8081>).
+2. Open `/sign-in`, tap **Continue with Google**, choose a test Google account,
+   and approve the consent screen. The Google popup URL contains your web client
+   ID, redirect URI `http://localhost:8081` and a random `nonce`. On web, Google
+   redirects the popup back to the app origin, `WebBrowser.maybeCompleteAuthSession()`
+   delivers the callback URL to the opener over a trusted same-origin message and
+   Expo closes the popup automatically; the main window owns the auth state.
+3. Frontend then calls `POST /api/v1/auth/google` with JSON
+   `{"id_token":"<Google ID token>","nonce":"<same nonce>"}` and receives the
+   normal application `Token` (`access_token` with `token_type: "bearer"`). The
+   app stores this JWT through the existing `authStorage` path (SecureStore on
+   native, memory on web), updates `AppContext`, and navigates to Home. The raw
+   Google token is never logged.
+4. Sign in again with the same Google account: the same user and external
+   identity are reused (no duplicate account). Registering a password account
+   with the same email first and then trying Google must return `409` with the
+   "Google Sign-In does not link automatically" message; it must not auto-link.
+5. Disable that user in the database and try again: the API returns `403`
+   "This account is disabled." An account without a verified Google email is
+   rejected with `403`.
+
+### 6. Common Google/OAuth errors
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `redirect_uri_mismatch` | Registered redirect URI does not exactly match the browser origin (`http://localhost:8081`, no path or trailing slash) or native deep link. Fix the Web client Authorized redirect URIs and/or native scheme/application ID; ensure `http` vs `https`, `localhost` vs `127.0.0.1`, and port match. |
+| `origin_mismatch` / popup blocked | Browser origin not in Authorized JavaScript origins or popup blocked. Add the exact origin and allow the popup for the app origin. |
+| `invalid_client` / Google "Access blocked" | Wrong or missing client ID for the platform, app not published/account not a test user, or client ID deleted. Recreate/copy the correct ID and add test users while Testing. |
+| `access_denied` or app says "Google Sign-In was cancelled." | User closed the popup or denied consent. Retry; no account is created. |
+| Frontend notice `Google Sign-In is not configured for web/ios/android. Set EXPO_PUBLIC_GOOGLE_..._CLIENT_ID.` | Missing/empty frontend env or stale bundle. Add the platform client ID to `frontend/.env`, restart `npx expo start -c`, rebuild native apps. |
+| Backend `503` "Google Sign-In is not configured on this server." | `GOOGLE_CLIENT_IDS` is empty on the running backend. Set it and restart the backend. |
+| Backend `401` "Invalid or expired Google ID token." | Token expired or clock skew, wrong issuer, wrong audience (client ID missing from `GOOGLE_CLIENT_IDS`), bad signature, malformed/access token rather than ID token. Sync clocks and check the listed client IDs. |
+| Backend `401` "Invalid Google ID token nonce." | Frontend did not send the same nonce that was put in the Google request (or backend `GOOGLE_REQUIRE_NONCE=true` with a legacy client that omits the nonce). Use the current frontend / rebuild and keep nonce enabled. |
+| Backend `401` "Google ID token nonce has already been used." | The same ID token / nonce was replayed after already being accepted once. Initiate a fresh Google Sign-In flow so the frontend generates a new nonce. |
+| Backend `429` "Too many Google sign-in attempts. Please try again later." | Per-IP rate limit on `POST /api/v1/auth/google` exceeded. Wait for the `Retry-After` interval (default window `60` s) before retrying. |
+| Backend `403` "Google account email is missing or not verified." | Google account has no verified email claim. Use a Google account with a verified email; the backend never trusts an unverified email. |
+| Backend `403` "This account is disabled." | The linked local user is inactive. Re-enable the user or use another account. |
+| Backend `409` "An account with this email already exists. Sign in with your password; Google Sign-In does not link automatically." | A password account already uses that email. Sign in with the password; automatic linking is intentionally disabled. |
+| Backend `503` "Google Sign-In is temporarily unavailable." | Google certificate fetch failed or timed out. Check outbound HTTPS access to `www.googleapis.com` / `oauth2.googleapis.com`, then retry; token verification never falls back to an unverified decode. |
+| `Network request failed` / CORS message in frontend | Backend not running at `EXPO_PUBLIC_API_URL` or origin not allowed. Check the URL/health endpoint and the backend CORS development origins (`http://localhost:8081`). |
+| `invalid_grant` during native code exchange | Authorization code expired/reused or PKCE redirect mismatch. Retry promptly, verify platform client ID and native redirect scheme, and sync device time. |
+
+### 7. Platform status
+
+| Platform | Current status | Notes |
+| --- | --- | --- |
+| **Expo Web** (`npm run web`) | Ready once configured | Uses `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and browser origin `http://localhost:8081` as redirect URI. |
+| **Expo Go** | Not supported for native Google OAuth | Uses Expo Go's own bundle ID rather than a custom native identifier. |
+| **Android dev build** | Not configured yet | `frontend/app.json` has no `expo.android.package` yet; must be added alongside an Android OAuth client and SHA-1 fingerprint. |
+| **iOS dev build** | Not configured yet | `frontend/app.json` has no `expo.ios.bundleIdentifier` yet; must be added alongside an iOS OAuth client. |
+| **Production deployment** | Requires production config | Requires HTTPS origin/redirect URI, published OAuth consent screen, production `GOOGLE_CLIENT_IDS`, and Redis for shared multi-worker rate limiting. |
 
 <a name="docker-commands"></a>
 

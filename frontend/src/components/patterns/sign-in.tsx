@@ -87,7 +87,9 @@ export type SignInActions = {
   forgotPassword?: (email: string) => void;
   signUp?: () => void;
   openTour?: () => void;
-  socialSignIn?: (provider: 'Apple' | 'Google' | 'Passkey') => void;
+  socialSignIn?: (
+    provider: 'Apple' | 'Google' | 'Passkey',
+  ) => void | Promise<void>;
 };
 
 type Props = {
@@ -459,6 +461,7 @@ export default function SignInScreen({ data, on = {} }: Props) {
     message: string;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [socialBusy, setSocialBusy] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const shake = useSharedValue(0);
@@ -509,13 +512,25 @@ export default function SignInScreen({ data, on = {} }: Props) {
   };
 
   const handleSocial = (provider: 'Apple' | 'Google' | 'Passkey') => {
-    if (on.socialSignIn) {
-      on.socialSignIn(provider);
-    } else {
+    if (!on.socialSignIn) {
       setNotice(
         `${provider} sign-in isn't enabled on this local server yet — use your email and password above.`,
       );
+      return;
     }
+    if (provider !== 'Google') {
+      setNotice(
+        `${provider} sign-in isn't enabled yet — continue with Google or use your email and password.`,
+      );
+      return;
+    }
+    if (socialBusy) return;
+    setNotice(null);
+    setSocialBusy(true);
+    Promise.resolve()
+      .then(() => on.socialSignIn?.(provider))
+      .catch((e: unknown) => setNotice(messageOf(e)))
+      .finally(() => setSocialBusy(false));
   };
 
   const enter = (i: number) =>

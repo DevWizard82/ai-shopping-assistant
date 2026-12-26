@@ -5,6 +5,7 @@ import type {
   AgentExecutionRead,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
+  GoogleAuthRequest,
   HealthResponse,
   LandedCostEstimateCreate,
   LandedCostEstimateListRead,
@@ -16,6 +17,11 @@ import type {
   ListingUpdate,
   LoginRequest,
   NormalizedProductRead,
+  PasswordResetOtpCompleteRequest,
+  PasswordResetOtpRequest,
+  PasswordResetOtpRequestResponse,
+  PasswordResetOtpVerifyRequest,
+  PasswordResetOtpVerifyResponse,
   PriceHistoryCreate,
   PriceHistoryRead,
   ProductCreate,
@@ -58,6 +64,8 @@ export const authApi = {
     apiRequest<UserRead>('/auth/register', { method: 'POST', body: data }),
   login: (data: LoginRequest) =>
     apiRequest<TokenResponse>('/auth/login', { method: 'POST', body: data }),
+  google: (data: GoogleAuthRequest) =>
+    apiRequest<TokenResponse>('/auth/google', { method: 'POST', body: data }),
   me: () => apiRequest<UserRead>('/auth/me'),
   forgotPassword: (data: ForgotPasswordRequest) =>
     apiRequest<ForgotPasswordResponse>('/auth/forgot-password', {
@@ -66,6 +74,21 @@ export const authApi = {
     }),
   resetPassword: (data: ResetPasswordRequest) =>
     apiRequest<ResetPasswordResponse>('/auth/reset-password', {
+      method: 'POST',
+      body: data,
+    }),
+  requestPasswordResetOtp: (data: PasswordResetOtpRequest) =>
+    apiRequest<PasswordResetOtpRequestResponse>(
+      '/auth/password-reset/request',
+      { method: 'POST', body: data },
+    ),
+  verifyPasswordResetOtp: (data: PasswordResetOtpVerifyRequest) =>
+    apiRequest<PasswordResetOtpVerifyResponse>(
+      '/auth/password-reset/verify',
+      { method: 'POST', body: data },
+    ),
+  completePasswordReset: (data: PasswordResetOtpCompleteRequest) =>
+    apiRequest<ResetPasswordResponse>('/auth/password-reset/complete', {
       method: 'POST',
       body: data,
     }),

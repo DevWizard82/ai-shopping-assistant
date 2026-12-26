@@ -52,6 +52,34 @@ Redis.
 | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/auth/register` | Public | Create an account | `UserCreate` | `201 UserRead` | 409 email exists, 422 |
 | POST | `/auth/login` | Public | Obtain an access token | `LoginRequest` | `200 Token` | 401 bad credentials, 422 |
+| POST | `/auth/google` | Public | Verify a Google ID token and obtain an access token | `GoogleAuthRequest` | `200 Token` | 401 invalid/expired/replayed token or nonce, 403 unverified email or disabled account, 409 existing password account with same email (no auto-link), 422, 429 rate limit exceeded, 503 Google Sign-In not configured or certificates unavailable |
+| POST | `/auth/password-reset/request` | Public | Send a 6-digit reset code | `PasswordResetOtpRequest` | `200 PasswordResetOtpRequestResponse` | 422 |
+| POST | `/auth/password-reset/verify` | Public | Verify the code and get a short-lived reset token | `PasswordResetOtpVerifyRequest` | `200 PasswordResetOtpVerifyResponse` | 400 invalid/expired code, 422, 429 attempts exhausted |
+| POST | `/auth/password-reset/complete` | Public | Set the new password using the reset token | `PasswordResetOtpCompleteRequest` | `200 ResetPasswordResponse` | 400 invalid/expired/used reset session, 401 invalid/expired token, 422 |
+| POST | `/auth/forgot-password` | Public | Legacy: send a reset link | `ForgotPasswordRequest` | `200 ForgotPasswordResponse` | 422 |
+| POST | `/auth/reset-password` | Public | Legacy: reset via link token | `ResetPasswordRequest` | `200 ResetPasswordResponse` | 401 invalid/expired token, 422 |
+
+`/auth/google` is rate-limited per client IP (`429` with `Retry-After`) before
+token verification and accepts only a Google-issued ID token (`id_token`) plus
+the frontend-generated `nonce`. The backend verifies the RS256 signature against
+Google's cached public certificates, issuer, audience (the configured
+`GOOGLE_CLIENT_IDS`), expiry, issued-at time, subject, nonce (checked in
+constant time and atomically consumed once in PostgreSQL so replays return `401`)
+and verified email.
+It never accepts a Google access token, never trusts a client-provided email,
+and never auto-links a Google identity to an existing password account. A
+first login atomically creates a local user (role `user`, active) and an
+`external_identities` row for `(google, subject)`; later logins reuse them.
+Requests with a disabled linked user return `403`; unverified/missing email
+returns `403`; `GOOGLE_CLIENT_IDS` being empty or certificate retrieval failing
+returns `503`.
+
+The `/auth/password-reset/*` flow is the current recovery flow used by the
+frontend. `request` always returns the same generic `200` body (including for
+unknown/inactive emails, cooldown/rate limits and delivery failure), and no OTP
+appears in any response. The legacy link-token endpoints remain available for
+backward compatibility. See [password recovery](../security/README.md#password-recovery)
+for expiry, attempt, concurrency and rate-limit rules.
 
 ### Products
 
@@ -206,7 +234,17 @@ inherit `ORMBaseSchema` (`from_attributes=True`).
 | `UserUpdate` | `email`, `full_name` (both optional) |
 | `UserRead` | `id`, `email`, `full_name`, `is_active`, `created_at`, `updated_at` |
 | `LoginRequest` | `email`, `password` |
+| `GoogleAuthRequest` | `id_token` (20–8192 chars, Google ID token), `nonce` (optional in schema, 8–128 chars; required by default via `GOOGLE_REQUIRE_NONCE=true` and must match the ID-token `nonce` claim) |
 | `Token` | `access_token`, `token_type` (`"bearer"`) |
+| `PasswordResetOtpRequest` | `email` |
+| `PasswordResetOtpRequestResponse` | `message`, `expires_in_minutes`, `resend_after_seconds` |
+| `PasswordResetOtpVerifyRequest` | `email`, `otp` (exactly 6 digits) |
+| `PasswordResetOtpVerifyResponse` | `reset_token`, `expires_in_minutes` |
+| `PasswordResetOtpCompleteRequest` | `reset_token`, `new_password` (8–128 characters) |
+| `ResetPasswordResponse` | `message` |
+| `ForgotPasswordRequest` | `email` (legacy flow) |
+| `ForgotPasswordResponse` | `message`, `expires_in_minutes`, `delivery`, `dev_reset_url` (legacy flow) |
+| `ResetPasswordRequest` | `token`, `new_password` (legacy flow) |
 
 ### Products
 
@@ -356,13 +394,15 @@ curl -X POST http://localhost:8000/api/v1/price-history/ \
 
 | Status | Cause | Body |
 | --- | --- | --- |
-| 400 | `BusinessRuleError` (registered; rarely raised today) | `{"detail": "..."}` |
-| 401 | Missing/invalid Bearer token, inactive user, bad login | `{"detail": "..."}` + `WWW-Authenticate: Bearer` |
-| 403 | Authenticated but not a curator/admin on a protected operation | `{"detail": "..."}` |
+| 400 | `BusinessRuleError`: invalid/expired/used password-reset code or reset session, or another business-rule violation | `{"detail": "..."}` |
+| 401 | Missing/invalid Bearer token, inactive user, bad login, invalid/expired legacy reset link or reset token, invalid/expired/nonce-mismatched Google ID token | `{"detail": "..."}` + `WWW-Authenticate: Bearer` |
+| 403 | Authenticated but not a curator/admin on a protected operation; Google account without a verified email; disabled account linked to a Google identity | `{"detail": "..."}` |
 | 404 | Missing resource, or a resource owned by another user | `{"detail": "..."}` |
-| 409 | Duplicate retailer name, listing external id, wishlist item, search result pair, user with related records | `{"detail": "..."}` |
+| 409 | Duplicate retailer name, listing external id, wishlist item, search result pair, user with related records; Google sign-in for an email that already has a password account (no auto-link) | `{"detail": "..."}` |
 | 422 | Pydantic/FastAPI validation failure | `{"detail": [ ... ]}` |
+| 429 | Password-reset OTP verification attempts exhausted, Google Sign-In rate limit exceeded (`Retry-After`), or agent rate limit | `{"detail": "..."}` |
 | 500 | Unhandled error, including an untranslated FK violation when deleting a product with listings | FastAPI default |
+| 503 | Google Sign-In not configured (`GOOGLE_CLIENT_IDS` empty) or Google signing certificates unavailable | `{"detail": "..."}` |
 
 Catalogue and price-history **reads** are public. **Writes** require an authenticated curator or admin bearer token (P0.1). This is a change from the earlier public-write behavior.
 

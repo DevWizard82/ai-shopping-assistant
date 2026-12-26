@@ -6,6 +6,8 @@ from app.core.exceptions import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    RateLimitError,
+    ServiceUnavailableError,
     UnauthorizedError,
 )
 
@@ -59,5 +61,31 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         return JSONResponse(
             status_code=403,
+            content={"detail": str(exc)},
+        )
+
+    @app.exception_handler(RateLimitError)
+    async def rate_limit_handler(
+        request: Request,
+        exc: RateLimitError,
+    ) -> JSONResponse:
+        headers = (
+            {"Retry-After": str(exc.retry_after_seconds)}
+            if exc.retry_after_seconds is not None
+            else None
+        )
+        return JSONResponse(
+            status_code=429,
+            content={"detail": str(exc)},
+            headers=headers,
+        )
+
+    @app.exception_handler(ServiceUnavailableError)
+    async def service_unavailable_handler(
+        request: Request,
+        exc: ServiceUnavailableError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
             content={"detail": str(exc)},
         )
