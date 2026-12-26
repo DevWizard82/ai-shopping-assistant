@@ -8,6 +8,11 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface GoogleAuthRequest {
+  id_token: string;
+  nonce?: string;
+}
+
 export interface TokenResponse {
   access_token: string;
   token_type: 'bearer';
@@ -31,6 +36,31 @@ export interface ResetPasswordRequest {
 
 export interface ResetPasswordResponse {
   message: string;
+}
+
+export interface PasswordResetOtpRequest {
+  email: string;
+}
+
+export interface PasswordResetOtpRequestResponse {
+  message: string;
+  expires_in_minutes: number;
+  resend_after_seconds: number;
+}
+
+export interface PasswordResetOtpVerifyRequest {
+  email: string;
+  otp: string;
+}
+
+export interface PasswordResetOtpVerifyResponse {
+  reset_token: string;
+  expires_in_minutes: number;
+}
+
+export interface PasswordResetOtpCompleteRequest {
+  reset_token: string;
+  new_password: string;
 }
 
 export type UserRole = 'user' | 'curator' | 'admin';

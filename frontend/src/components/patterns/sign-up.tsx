@@ -97,7 +97,7 @@ export type SignUpActions = {
   }) => void | Promise<void>;
   signIn?: () => void;
   back?: () => void;
-  socialSignUp?: (provider: 'Apple' | 'Google') => void;
+  socialSignUp?: (provider: 'Apple' | 'Google') => void | Promise<void>;
 };
 
 type Props = {
@@ -817,6 +817,7 @@ export default function SignUpScreen({ data, on = {} }: Props) {
   const [agreed, setAgreed] = useState(data?.agreed ?? false);
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [socialBusy, setSocialBusy] = useState(false);
   const [nudge, setNudge] = useState(0);
   const [passwordFocused, setPasswordFocused] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
@@ -873,13 +874,25 @@ export default function SignUpScreen({ data, on = {} }: Props) {
   };
 
   const handleSocial = (provider: 'Apple' | 'Google') => {
-    if (on.socialSignUp) {
-      on.socialSignUp(provider);
-    } else {
+    if (!on.socialSignUp) {
       setNotice(
         `${provider} sign-up isn't enabled on this local server yet — create your ShopAI account above.`,
       );
+      return;
     }
+    if (provider !== 'Google') {
+      setNotice(
+        `${provider} sign-up isn't enabled yet — continue with Google or create your account above.`,
+      );
+      return;
+    }
+    if (socialBusy) return;
+    setNotice(null);
+    setSocialBusy(true);
+    Promise.resolve()
+      .then(() => on.socialSignUp?.(provider))
+      .catch((e: unknown) => setNotice(messageOf(e)))
+      .finally(() => setSocialBusy(false));
   };
 
   const enter = (i: number) => FadeInDown.delay(40 + i * 55).duration(420);

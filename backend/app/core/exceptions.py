@@ -16,3 +16,19 @@ class UnauthorizedError(Exception):
 
 class ForbiddenError(Exception):
     """Raised when a user lacks permission to perform an operation."""
+
+
+class RateLimitError(Exception):
+    """Raised when a request exceeds an application rate limit."""
+
+    def __init__(
+        self,
+        message: str,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class ServiceUnavailableError(Exception):
+    """Raised when an optional external integration is not configured or down."""

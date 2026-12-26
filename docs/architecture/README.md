@@ -27,6 +27,7 @@ flowchart LR
         Schemas["Pydantic schemas<br/>schemas/"]
         Deps["Dependencies<br/>get_db, CurrentUser, CacheDep"]
         Security["Security<br/>JWT + Argon2id"]
+        Google["Google OIDC verifier<br/>certs + ID-token checks"]
         Handlers["Exception handlers"]
         Services["Services<br/>business logic + transactions"]
         Domain["Domain<br/>Money, normalization,<br/>matching, pricing,<br/>landed cost"]
@@ -52,6 +53,8 @@ flowchart LR
     Routes --> Deps
     Deps --> Security
     Routes --> Services
+    Services --> Google
+    Google -->|"HTTPS certs"| GoogleCerts["Google OAuth certificates"]
     Services --> Repos
     Repos --> Models
     Models --> PG
@@ -73,13 +76,13 @@ Current responsibilities:
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Expo app | Five destinations (Home, Explore, Ask AI, My List, Profile), onboarding/auth screens, typed API client, JWT auth | Implemented (MVP) |
+| Expo app | Five destinations (Home, Explore, Ask AI, My List, Profile), onboarding/auth screens, typed API client, JWT auth, Google Sign-In | Implemented (MVP) |
 | API routes | HTTP contracts for the registered resource groups | Implemented |
 | Pydantic schemas | Request validation and response serialization | Implemented |
 | Services | Business rules, ownership checks, transactions, cache | Implemented |
 | Domain | Pure, framework-free logic: `Money`, normalization value objects, identifiers, units, matching engines and ingestion extraction | Implemented |
 | Repositories | SQLAlchemy queries and `flush`, no commits | Implemented |
-| ORM models | 18 tables in `backend/app/models/__init__.py` | Implemented |
+| ORM models | 21 tables in `backend/app/models/__init__.py` | Implemented |
 | PostgreSQL | Persistent source of truth | Implemented |
 | Redis | Optional read-through cache for catalogue reads | Implemented (optional) |
 | LangGraph / OpenAI | Bounded read-only agent execution, tool registry, persisted runs/steps, Ask AI endpoint and frontend integration | Implemented (A5 MVP) |
@@ -98,18 +101,18 @@ route → service → repository → ORM flow.
 | --- | --- |
 | `main.py` | Creates the FastAPI app, runs the lifespan (Redis connection), registers routers and exception handlers |
 | `api/routes/` | One module per resource; validates HTTP input and declares responses |
-| `api/dependencies.py` | `get_db`, `get_current_user`/`CurrentUser`, `get_cache`/`CacheDep`, `HTTPBearer` |
+| `api/dependencies.py` | `get_db`, `get_current_user`/`CurrentUser`, `get_cache`/`CacheDep`, `get_google_verifier`, `HTTPBearer` |
 | `api/exception_handlers.py` | Maps domain exceptions to HTTP status codes |
 | `core/config.py` | Pydantic Settings loaded from environment / `.env` |
-| `core/security.py` | Argon2id password hashing, JWT creation and decoding |
-| `core/exceptions.py` | `NotFoundError`, `ConflictError`, `BusinessRuleError`, `UnauthorizedError`, `ForbiddenError` |
+| `core/security.py` | Argon2id password hashing, keyed OTP/IP hashing, CSPRNG OTP generation, JWT creation and decoding (access, legacy reset link, reset verification) |
+| `core/exceptions.py` | `NotFoundError`, `ConflictError`, `BusinessRuleError`, `UnauthorizedError`, `ForbiddenError`, `RateLimitError`, `ServiceUnavailableError` |
 | `db/base.py` | SQLAlchemy `DeclarativeBase` |
 | `db/session.py` | Async engine, session factory, `get_db` generator |
 | `db/check.py` | Manual database connectivity helper (not used by the API) |
 | `models/__init__.py` | All ORM entities and mixins |
 | `schemas/` | Pydantic request/response models |
 | `repositories/` | Data access per aggregate; `flush` only, never `commit` |
-| `services/` | Business rules, ownership, cache, commit/rollback |
+| `services/` | Business rules, ownership, cache, password-reset OTP delivery/transactions, Google ID-token verification and external-identity account resolution, commit/rollback |
 | `cache/` | `CacheService` protocol, `RedisCache`, `NullCache`, key builders, TTLs, client factory |
 | `domain/` | Pure domain logic with no infrastructure imports (`Money`, normalization, identifiers, units) |
 | `agents/` | Bounded LangGraph execution, OpenAI provider client, lifecycle/limits, redaction, and 14 read-only tools |
@@ -152,7 +155,7 @@ sequenceDiagram
     end
     S-->>R: Pydantic read model
     R-->>C: JSON response
-    Note over R,C: Domain exceptions map to 400 / 401 / 403 / 404 / 409
+    Note over R,C: Domain exceptions map to 400 / 401 / 403 / 404 / 409 / 429
 ```
 
 Notes:
@@ -162,6 +165,18 @@ Notes:
   user; `CacheDep` returns `app.state.cache`.
 - Services own the transaction boundary: they call `session.commit()` and
   `session.rollback()` on error. Repositories only `flush()`.
+- Password-reset OTP issuance sends the email before committing; a delivery
+  failure rolls back the OTP row, while verification/completion use row locks
+  and conditional `UPDATE`s for atomic attempt counts and single-use consumption.
+- Google Sign-In (`POST /auth/google`) enforces a per-IP rate limit via
+  `CacheDep` (`429` + `Retry-After`) before verification, resolves the injected
+  `GoogleTokenVerifier` in a worker thread, then runs
+  `AuthService.login_with_google` in one database
+  transaction: an existing `(provider, subject)` identity resolves its user, and
+  a first login consumes the one-time nonce in `consumed_oidc_nonces` and
+  inserts the local user and identity together. A concurrent
+  insertion or matching password email rolls back and is re-resolved or returns
+  `409` without auto-linking.
 - Cache invalidation happens **after** a successful commit. Redis failures are
   swallowed and logged; they never turn a committed write into an HTTP error.
 - Writes are synchronous with the request. There is no background worker, task
@@ -189,8 +204,9 @@ Domain exceptions are plain Python classes and are translated centrally:
 | `NotFoundError` | 404 | Also used for resources owned by another user, to avoid leaking existence |
 | `ConflictError` | 409 | Duplicate retailer name, wishlist entry, listing external id, etc. |
 | `BusinessRuleError` | 400 | Registered; rarely raised today |
-| `UnauthorizedError` | 401 | Includes `WWW-Authenticate: Bearer` |
-| `ForbiddenError` | 403 | Raised when a signed-in user lacks curator/admin access |
+| `UnauthorizedError` | 401 | Includes `WWW-Authenticate: Bearer`; invalid/expired Google ID tokens and nonce mismatches |
+| `ForbiddenError` | 403 | Signed-in user lacks curator/admin access; unverified Google email or disabled linked account |
+| `ServiceUnavailableError` | 503 | Google Sign-In not configured or Google certificates unavailable |
 | `RequestValidationError` | 422 | FastAPI default for invalid bodies/params |
 | `IntegrityError` | 409 | Caught inside services that translate it to `ConflictError` |
 
@@ -201,8 +217,11 @@ Unhandled exceptions produce FastAPI's default 500 response.
 `Settings` (`core/config.py`) is a Pydantic Settings class loaded from the
 environment and `.env`, cached with `lru_cache`. Required: `DATABASE_URL` and
 `JWT_SECRET_KEY` (at least 32 characters). Optional: JWT algorithm/lifetime, Redis
-URL, cache enable flag, key prefix, TTL and socket timeouts. See the environment
-variable table in the [root README](../../README.md#environment-variables).
+URL, cache enable flag, key prefix, TTL and socket timeouts, SMTP, password-reset
+OTP limits, and Google Sign-In (`GOOGLE_CLIENT_IDS`, `GOOGLE_REQUIRE_NONCE`,
+`GOOGLE_JWKS_CACHE_TTL_SECONDS`, `GOOGLE_AUTH_RATE_LIMIT_REQUESTS`,
+`GOOGLE_AUTH_RATE_LIMIT_WINDOW_SECONDS`). See the environment variable table and
+[Google Sign-In setup](../../README.md#google-sign-in-setup) in the root README.
 
 ### Domain logic and infrastructure separation
 
@@ -264,8 +283,46 @@ JSON/HTTP.
 - The app calls normalization, matching, retailer-integration and landed-cost
   endpoints from the Explore/catalogue experience. Statistics and deal
   evaluation remain domain-level without dedicated API or UI workflows.
+- Password recovery in `src/app/forgot-password.tsx` calls the OTP endpoints in
+  sequence: request code → verify code (receives a short-lived `reset_token`) →
+  set new password → success, then returns to sign-in. `reset-password.tsx`
+  remains for legacy reset links. Errors are shown inline; resend timing uses
+  the server's `resend_after_seconds`.
+- Google Sign-In in the sign-in/sign-up screens uses Expo
+  `useIdTokenAuthRequest` with the platform client ID from `frontend/.env` and a
+  random nonce from `expo-crypto`. On success the frontend sends only
+  `{id_token, nonce}` to `POST /auth/google`, then stores the returned
+  application JWT through the existing `authStorage`/`AppContext` path. No
+  Google client secret or client-supplied email is used. Cancellation, missing
+  configuration, backend `401`/`403`/`409`/`503`, network and storage errors are
+  shown through the existing inline notice UI.
 
 See [Frontend documentation](../frontend/README.md).
+
+### Implemented interaction: Google Sign-In
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant App as Sign-in screen
+    participant G as Google OAuth
+    participant API as FastAPI /auth/google
+    participant V as GoogleTokenVerifier
+    participant DB as PostgreSQL
+
+    U->>App: Continue with Google
+    App->>G: Auth request (client ID, scope, nonce)
+    G-->>App: ID token (id_token + nonce claim)
+    App->>API: POST /auth/google {id_token, nonce}
+    API->>V: Verify signature/issuer/aud/exp/iat/sub/nonce/email
+    V->>G: Fetch/cached public certificates (HTTPS)
+    V-->>API: Verified GoogleIdentity
+    API->>DB: Resolve/create user + external_identity
+    DB-->>API: Local user
+    API-->>App: 200 application JWT Token
+    App->>App: Store JWT, update AppContext, navigate
+```
 
 ### Implemented interaction: catalogue load
 

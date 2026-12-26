@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import threading
+import time as time_module
+from collections.abc import Callable
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
@@ -38,9 +42,80 @@ class CacheService(Protocol):
 
     async def delete_prefix(self, prefix: str) -> int: ...
 
+    async def increment_rate_limit(
+        self,
+        key: str,
+        *,
+        window_seconds: int,
+    ) -> tuple[int, int]: ...
+
+
+_RATE_LIMIT_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    ttl = tonumber(ARGV[1])
+end
+return {current, ttl}
+"""
+
+
+class _MemoryRateLimiter:
+    """Thread-safe bounded in-memory fixed-window rate limiter."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time_module.monotonic,
+        max_entries: int = 10_000,
+    ) -> None:
+        self._clock = clock
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[int, float]] = {}
+
+    def increment(self, key: str, *, window_seconds: int) -> tuple[int, int]:
+        if window_seconds <= 0:
+            raise ValueError("window_seconds must be positive")
+        now = self._clock()
+        with self._lock:
+            entry = self._windows.get(key)
+            if entry is not None and entry[1] > now:
+                count = entry[0] + 1
+                expires_at = entry[1]
+            else:
+                if len(self._windows) >= self._max_entries:
+                    expired = [
+                        k for k, (_, exp) in self._windows.items() if exp <= now
+                    ]
+                    for k in expired:
+                        del self._windows[k]
+                    if len(self._windows) >= self._max_entries:
+                        oldest = min(
+                            self._windows,
+                            key=lambda k: self._windows[k][1],
+                        )
+                        del self._windows[oldest]
+                count = 1
+                expires_at = now + window_seconds
+            self._windows[key] = (count, expires_at)
+            retry_after = max(1, math.ceil(expires_at - now))
+            return count, retry_after
+
 
 class NullCache:
     """No-op cache used when Redis is disabled or unavailable."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time_module.monotonic,
+    ) -> None:
+        self._rate_limiter = _MemoryRateLimiter(clock=clock)
 
     async def get(self, key: str) -> Any | None:
         return None
@@ -53,6 +128,14 @@ class NullCache:
 
     async def delete_prefix(self, prefix: str) -> int:
         return 0
+
+    async def increment_rate_limit(
+        self,
+        key: str,
+        *,
+        window_seconds: int,
+    ) -> tuple[int, int]:
+        return self._rate_limiter.increment(key, window_seconds=window_seconds)
 
 
 class RedisCache:
@@ -68,6 +151,7 @@ class RedisCache:
         *,
         prefix: str = "aisa",
         default_ttl: int = 300,
+        clock: Callable[[], float] = time_module.monotonic,
     ) -> None:
         prefix = prefix.strip(":")
         if not prefix:
@@ -78,6 +162,7 @@ class RedisCache:
         self._client = client
         self._prefix = prefix
         self._default_ttl = default_ttl
+        self._fallback_limiter = _MemoryRateLimiter(clock=clock)
 
     @property
     def prefix(self) -> str:
@@ -172,6 +257,32 @@ class RedisCache:
             self._log_failure("delete_prefix", exc)
 
         return deleted
+
+    async def increment_rate_limit(
+        self,
+        key: str,
+        *,
+        window_seconds: int,
+    ) -> tuple[int, int]:
+        if window_seconds <= 0:
+            raise ValueError("window_seconds must be positive")
+        full_key = self._key(key)
+        try:
+            result = await self._client.eval(
+                _RATE_LIMIT_LUA,
+                1,
+                full_key,
+                str(window_seconds),
+            )
+            count = int(result[0])
+            ttl = max(1, int(result[1]))
+            return count, ttl
+        except CACHE_ERRORS as exc:
+            self._log_failure("increment_rate_limit", exc)
+            return self._fallback_limiter.increment(
+                full_key,
+                window_seconds=window_seconds,
+            )
 
     @staticmethod
     def _log_failure(operation: str, exc: Exception) -> None:

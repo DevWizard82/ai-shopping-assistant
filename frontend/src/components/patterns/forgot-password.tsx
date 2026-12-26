@@ -2,11 +2,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   Check,
   ChevronLeft,
   ChevronRight,
-  KeyRound,
   LifeBuoy,
   RotateCw,
 } from 'lucide-react-native';
@@ -64,8 +62,8 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 
 // ─── Timing & helpers ───────────────────────────────────────────────────────
 
-const RESEND_SECONDS = 30;
-const LINK_MINUTES = 30;
+const RESEND_SECONDS = 60;
+const OTP_MINUTES = 10;
 const SPRING = { damping: 16, stiffness: 200, mass: 0.7 };
 const TAP_SPRING = { damping: 18, stiffness: 260, mass: 0.7 };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -92,8 +90,12 @@ function messageOf(error: unknown): string {
 
 export type ForgotPasswordResult = {
   expiresInMinutes?: number;
-  delivery?: 'smtp' | 'log';
-  devResetUrl?: string | null;
+  resendAfterSeconds?: number;
+};
+
+export type ForgotPasswordVerifyResult = {
+  resetToken: string;
+  expiresInMinutes?: number;
 };
 
 export type ForgotPasswordData = {
@@ -101,12 +103,22 @@ export type ForgotPasswordData = {
 };
 
 export type ForgotPasswordActions = {
-  sendLink?: (p: {
+  requestOtp?: (p: {
     email: string;
   }) => ForgotPasswordResult | void | Promise<ForgotPasswordResult | void>;
+  verifyOtp?: (p: {
+    email: string;
+    otp: string;
+  }) =>
+    | ForgotPasswordVerifyResult
+    | void
+    | Promise<ForgotPasswordVerifyResult | void>;
+  completeReset?: (p: {
+    resetToken: string;
+    newPassword: string;
+  }) => void | Promise<void>;
   back?: () => void;
   openSignIn?: () => void;
-  openResetUrl?: (url: string) => void;
   contactSupport?: () => void;
 };
 
@@ -738,9 +750,9 @@ const DIAL = 18;
 const DIAL_R = 7;
 const DIAL_LEN = 2 * Math.PI * DIAL_R;
 
-function Dial({ left }: { left: number }) {
+function Dial({ left, total }: { left: number; total: number }) {
   const c = usePalette();
-  const t = useSharedValue(left / RESEND_SECONDS);
+  const t = useSharedValue(total > 0 ? left / total : 0);
   useEffect(() => {
     t.value = withTiming(0, { duration: left * 1000, easing: Easing.linear });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -775,10 +787,12 @@ function Dial({ left }: { left: number }) {
 
 function ResendRow({
   left,
+  total,
   again,
   onResend,
 }: {
   left: number;
+  total: number;
   again: boolean;
   onResend: () => void;
 }) {
@@ -802,7 +816,7 @@ function ResendRow({
           key="wait"
           entering={FadeIn.duration(200)}
           style={styles.resendRow}>
-          <Dial left={left} />
+          <Dial left={left} total={total} />
           <Text style={[styles.resendWait, { color: c.muted }]}>
             Resend in{' '}
             <Text style={[styles.strong, { color: c.fg }, TABULAR]}>
@@ -812,11 +826,11 @@ function ResendRow({
         </Animated.View>
       ) : (
         <Animated.View key="ready" entering={FadeIn.duration(200)}>
-          <Tap label="Resend link" to={0.96} onPress={onResend}>
+          <Tap label="Resend code" to={0.96} onPress={onResend}>
             <View style={[styles.resendRow, styles.resendButton]}>
               <RotateCw size={15} color={c.fg} strokeWidth={2.4} />
               <Text style={[styles.resendAction, { color: c.fg }]}>
-                Resend link
+                Resend code
               </Text>
             </View>
           </Tap>
@@ -828,25 +842,38 @@ function ResendRow({
 
 // ─── Screen ─────────────────────────────────────────────────────────────────
 
-type Step = 'request' | 'sent';
+type Step = 'request' | 'otp' | 'password' | 'done';
+
+const STEP_ORDER: Record<Step, number> = {
+  request: 0,
+  otp: 1,
+  password: 2,
+  done: 3,
+};
 
 export default function ForgotPasswordScreen({ data, on = {} }: Props) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState(data?.email ?? '');
+  const [otp, setOtp] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
   const [busy, setBusy] = useState(false);
   const [art, setArt] = useState<Step>('request');
   const [step, setStep] = useState<Step>('request');
   const [left, setLeft] = useState(RESEND_SECONDS);
+  const [resendTotal, setResendTotal] = useState(RESEND_SECONDS);
   const [again, setAgain] = useState(false);
   const [pulse, setPulse] = useState(0);
   const [resendError, setResendError] = useState<string | null>(null);
-  const [expiresMinutes, setExpiresMinutes] = useState(LINK_MINUTES);
-  const [devResetUrl, setDevResetUrl] = useState<string | null>(null);
-  const [deliveryMode, setDeliveryMode] = useState<'smtp' | 'log'>('log');
+  const [expiresMinutes, setExpiresMinutes] = useState(OTP_MINUTES);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const otpRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const fade = useSharedValue(1);
   const shift = useSharedValue(0);
@@ -860,15 +887,16 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   useEffect(() => {
-    if (step !== 'sent' || left <= 0) return;
+    if (step !== 'otp' || left <= 0) return;
     const id = setTimeout(() => setLeft((l) => l - 1), 1000);
     return () => clearTimeout(id);
   }, [step, left]);
 
   const emailValid = EMAIL_RE.test(email.trim());
+  const otpValid = /^\d{6}$/.test(otp.trim());
 
-  const go = (next: Step) => {
-    const dir = next === 'sent' ? 1 : -1;
+  const go = (next: Step, countdown?: number) => {
+    const dir = STEP_ORDER[next] >= STEP_ORDER[step] ? 1 : -1;
     setArt(next);
     fade.value = withTiming(0, { duration: 160 });
     shift.value = withTiming(-18 * dir, {
@@ -880,25 +908,30 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
       setBusy(false);
       setAgain(false);
       setResendError(null);
-      setLeft(RESEND_SECONDS);
+      setError(null);
+      if (countdown !== undefined) {
+        setResendTotal(Math.max(countdown, 1));
+        setLeft(countdown);
+      }
       shift.value = 18 * dir;
       shift.value = withTiming(0, {
         duration: 360,
         easing: Easing.out(Easing.cubic),
       });
       fade.value = withTiming(1, { duration: 300 });
-      if (next === 'request') later(() => inputRef.current?.focus(), 380);
+      later(() => {
+        if (next === 'request') inputRef.current?.focus();
+        if (next === 'otp') otpRef.current?.focus();
+        if (next === 'password') passwordRef.current?.focus();
+      }, 380);
     }, 170);
   };
 
   const applyResult = (res: ForgotPasswordResult | void) => {
-    if (!res) return;
-    if (res.expiresInMinutes) setExpiresMinutes(res.expiresInMinutes);
-    if (res.delivery) setDeliveryMode(res.delivery);
-    setDevResetUrl(res.devResetUrl ?? null);
+    if (res?.expiresInMinutes) setExpiresMinutes(res.expiresInMinutes);
   };
 
-  const submit = () => {
+  const submitEmail = () => {
     if (!emailValid) {
       setError(
         email.trim()
@@ -911,10 +944,10 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
     setError(null);
     setBusy(true);
     inputRef.current?.blur();
-    Promise.resolve(on.sendLink?.({ email: email.trim() })).then(
+    Promise.resolve(on.requestOtp?.({ email: email.trim() })).then(
       (res) => {
         applyResult(res);
-        go('sent');
+        go('otp', res?.resendAfterSeconds ?? RESEND_SECONDS);
       },
       (e) => {
         setBusy(false);
@@ -924,12 +957,78 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
     );
   };
 
+  const submitOtp = () => {
+    if (!otpValid) {
+      setError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    otpRef.current?.blur();
+    Promise.resolve(
+      on.verifyOtp?.({ email: email.trim(), otp: otp.trim() }),
+    ).then(
+      (res) => {
+        if (!res?.resetToken) {
+          setBusy(false);
+          setError(
+            'Could not verify that code. Request a new code and try again.',
+          );
+          return;
+        }
+        setResetToken(res.resetToken);
+        if (res.expiresInMinutes) setExpiresMinutes(res.expiresInMinutes);
+        go('password');
+      },
+      (e) => {
+        setBusy(false);
+        setError(messageOf(e));
+      },
+    );
+  };
+
+  const submitPassword = () => {
+    if (!resetToken) {
+      setError('Verify your reset code again before choosing a password.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Choose a new password with at least 8 characters.');
+      return;
+    }
+    if (password !== confirm) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    confirmRef.current?.blur();
+    Promise.resolve(
+      on.completeReset?.({ resetToken, newPassword: password }),
+    ).then(
+      () => {
+        setPassword('');
+        setConfirm('');
+        go('done');
+      },
+      (e) => {
+        setBusy(false);
+        setError(messageOf(e));
+      },
+    );
+  };
+
   const resend = () => {
+    if (busy) return;
     setResendError(null);
-    Promise.resolve(on.sendLink?.({ email: email.trim() })).then(
+    Promise.resolve(on.requestOtp?.({ email: email.trim() })).then(
       (res) => {
         applyResult(res);
-        setLeft(RESEND_SECONDS);
+        const next = res?.resendAfterSeconds ?? RESEND_SECONDS;
+        setResendTotal(Math.max(next, 1));
+        setLeft(next);
+        setOtp('');
+        setError(null);
         setAgain(true);
         setPulse((p) => p + 1);
         later(() => setAgain(false), 2200);
@@ -938,8 +1037,25 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
     );
   };
 
-  const handleOpenMail = () => {
-    void Linking.openURL('mailto:').catch(() => {});
+  const handleBack = () => {
+    if (step === 'request') {
+      on.back?.();
+      return;
+    }
+    if (step === 'otp') {
+      setOtp('');
+      setError(null);
+      go('request');
+      return;
+    }
+    if (step === 'password') {
+      setPassword('');
+      setConfirm('');
+      setError(null);
+      go('otp', left);
+      return;
+    }
+    on.openSignIn?.();
   };
 
   const handleContactSupport = () => {
@@ -970,11 +1086,11 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
         ]}>
         <View style={styles.column}>
           <Animated.View entering={FadeIn.duration(420)} style={styles.art}>
-            <Illustration sent={art === 'sent'} pulse={pulse} />
+            <Illustration sent={art !== 'request'} pulse={pulse} />
           </Animated.View>
 
           <Animated.View entering={enter(0)} style={styles.backSlot}>
-            <Tap label="Back" to={0.9} onPress={on.back} testID="back">
+            <Tap label="Back" to={0.9} onPress={handleBack} testID="back">
               <View
                 style={[
                   styles.back,
@@ -998,7 +1114,7 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
                     Forgot your password?
                   </Text>
                   <Text style={[styles.subtitle, { color: c.muted }]}>
-                    Enter your email and we&apos;ll send a reset link.
+                    Enter your email and we&apos;ll send a 6-digit reset code.
                   </Text>
 
                   <View style={styles.fieldSlot}>
@@ -1028,13 +1144,13 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
                       autoComplete="email"
                       textContentType="emailAddress"
                       returnKeyType="send"
-                      onSubmitEditing={submit}
+                      onSubmitEditing={submitEmail}
                     />
                   </View>
 
                   <View style={styles.sendSlot}>
                     <PrimaryButton
-                      label="Send reset link"
+                      label="Send reset code"
                       icon={
                         <ArrowRight
                           size={18}
@@ -1044,75 +1160,80 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
                       }
                       busy={busy}
                       ready={emailValid}
-                      onPress={submit}
-                      testID="sendLink"
+                      onPress={submitEmail}
+                      testID="sendOtp"
                     />
                   </View>
                 </View>
-              ) : (
+              ) : step === 'otp' ? (
                 <View>
                   <Text role="heading" style={[styles.title, { color: c.fg }]}>
                     Check your inbox
                   </Text>
                   <Text style={[styles.subtitle, { color: c.muted }]}>
-                    We sent a link to{' '}
+                    We sent a 6-digit code to{' '}
                     <Text style={[styles.strong, { color: c.fg }]}>
                       {maskEmail(email)}
                     </Text>
-                    {`\nIt works for the next ${expiresMinutes} minutes.`}
+                    {`\nIt expires in ${expiresMinutes} minutes.`}
                   </Text>
 
-                  <View style={styles.openSlot}>
+                  <View style={styles.fieldSlot}>
+                    <FloatingField
+                      inputRef={otpRef}
+                      label="6-digit code"
+                      value={otp}
+                      onChangeText={(v) => {
+                        setOtp(v.replace(/\D/g, '').slice(0, 6));
+                        if (error) setError(null);
+                      }}
+                      valid={otpValid}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      textContentType="oneTimeCode"
+                      returnKeyType="done"
+                      maxLength={6}
+                      onSubmitEditing={submitOtp}
+                    />
+                  </View>
+
+                  {error ? (
+                    <Animated.Text
+                      entering={FadeInDown.duration(180)}
+                      role="alert"
+                      style={[
+                        styles.resendError,
+                        styles.formError,
+                        { color: c.error },
+                      ]}>
+                      {error}
+                    </Animated.Text>
+                  ) : null}
+
+                  <View style={styles.sendSlot}>
                     <PrimaryButton
-                      label="Open mail app"
+                      label="Verify code"
                       icon={
-                        <ArrowUpRight
+                        <ArrowRight
                           size={18}
                           color={c.onAccent}
                           strokeWidth={2.4}
                         />
                       }
-                      onPress={handleOpenMail}
+                      busy={busy}
+                      ready={otpValid}
+                      onPress={submitOtp}
+                      testID="verifyOtp"
                     />
                   </View>
 
-                  {/* Local dev preview helper when SMTP is not yet configured */}
-                  {devResetUrl && deliveryMode === 'log' ? (
-                    <Animated.View
-                      entering={FadeInDown.delay(140).duration(260)}
-                      style={styles.devBoxSlot}>
-                      <Tap
-                        label="Open reset link preview"
-                        to={0.97}
-                        onPress={() => on.openResetUrl?.(devResetUrl)}>
-                        <View
-                          style={[
-                            styles.devBox,
-                            {
-                              backgroundColor: c.subtle,
-                              borderColor: c.border,
-                            },
-                          ]}>
-                          <KeyRound size={16} color={c.fg} strokeWidth={2.1} />
-                          <View style={styles.devBoxTextCol}>
-                            <Text
-                              style={[styles.devBoxTitle, { color: c.fg }]}>
-                              Open emailed reset link (Local Dev)
-                            </Text>
-                            <Text
-                              style={[styles.devBoxSub, { color: c.muted }]}>
-                              SMTP not set — tap here to open the generated
-                              reset link directly
-                            </Text>
-                          </View>
-                          <ChevronRight size={16} color={c.faint} />
-                        </View>
-                      </Tap>
-                    </Animated.View>
-                  ) : null}
-
                   <View style={styles.resendSlot}>
-                    <ResendRow left={left} again={again} onResend={resend} />
+                    <ResendRow
+                      left={left}
+                      total={resendTotal}
+                      again={again}
+                      onResend={resend}
+                    />
                     {resendError ? (
                       <Animated.Text
                         entering={FadeInDown.duration(180)}
@@ -1126,13 +1247,138 @@ export default function ForgotPasswordScreen({ data, on = {} }: Props) {
                   <Pressable
                     role="button"
                     aria-label="Use a different email"
-                    onPress={() => go('request')}
+                    onPress={() => {
+                      setOtp('');
+                      setError(null);
+                      go('request');
+                    }}
                     hitSlop={4}
                     style={styles.differentEmail}>
                     <Text style={[styles.resendAction, { color: c.fg }]}>
                       Use a different email
                     </Text>
                   </Pressable>
+                </View>
+              ) : step === 'password' ? (
+                <View>
+                  <Text role="heading" style={[styles.title, { color: c.fg }]}>
+                    Set a new password
+                  </Text>
+                  <Text style={[styles.subtitle, { color: c.muted }]}>
+                    Choose a strong password of at least 8 characters for your
+                    ShopAI account.
+                  </Text>
+
+                  <View style={styles.fieldSlot}>
+                    <FloatingField
+                      inputRef={passwordRef}
+                      label="New password"
+                      value={password}
+                      onChangeText={(v) => {
+                        setPassword(v);
+                        if (error) setError(null);
+                      }}
+                      valid={password.length >= 8}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      textContentType="newPassword"
+                      returnKeyType="next"
+                      onSubmitEditing={() => confirmRef.current?.focus()}
+                    />
+                  </View>
+
+                  <View style={styles.passwordFieldSlot}>
+                    <FloatingField
+                      inputRef={confirmRef}
+                      label="Confirm password"
+                      value={confirm}
+                      onChangeText={(v) => {
+                        setConfirm(v);
+                        if (error) setError(null);
+                      }}
+                      valid={confirm.length > 0 && confirm === password}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      textContentType="newPassword"
+                      returnKeyType="done"
+                      onSubmitEditing={submitPassword}
+                    />
+                  </View>
+
+                  {error ? (
+                    <Animated.Text
+                      entering={FadeInDown.duration(180)}
+                      role="alert"
+                      style={[
+                        styles.resendError,
+                        styles.formError,
+                        { color: c.error },
+                      ]}>
+                      {error}
+                    </Animated.Text>
+                  ) : null}
+
+                  <View style={styles.sendSlot}>
+                    <PrimaryButton
+                      label="Update password"
+                      icon={
+                        <ArrowRight
+                          size={18}
+                          color={c.onAccent}
+                          strokeWidth={2.4}
+                        />
+                      }
+                      busy={busy}
+                      ready={password.length >= 8 && password === confirm}
+                      onPress={submitPassword}
+                      testID="submitPassword"
+                    />
+                  </View>
+
+                  <Pressable
+                    role="button"
+                    aria-label="Use a different code"
+                    onPress={() => {
+                      setPassword('');
+                      setConfirm('');
+                      setError(null);
+                      go('otp', left);
+                    }}
+                    hitSlop={4}
+                    style={styles.differentEmail}>
+                    <Text style={[styles.resendAction, { color: c.fg }]}>
+                      Use a different code
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View>
+                  <Text role="heading" style={[styles.title, { color: c.fg }]}>
+                    Password updated
+                  </Text>
+                  <Text style={[styles.subtitle, { color: c.muted }]}>
+                    Your ShopAI password has been reset. You can now sign in
+                    with your new password.
+                  </Text>
+
+                  <View style={styles.openSlot}>
+                    <PrimaryButton
+                      label="Continue to sign in"
+                      icon={
+                        <ArrowRight
+                          size={18}
+                          color={c.onAccent}
+                          strokeWidth={2.4}
+                        />
+                      }
+                      onPress={on.openSignIn}
+                      testID="continueToSignIn"
+                    />
+                  </View>
                 </View>
               )}
             </Animated.View>
@@ -1237,21 +1483,10 @@ const styles = StyleSheet.create({
   },
   strong: { fontWeight: '600', fontFamily: Fonts.sans },
   fieldSlot: { marginTop: 28 },
+  passwordFieldSlot: { marginTop: 12 },
+  formError: { marginTop: 12 },
   sendSlot: { marginTop: 14 },
   openSlot: { marginTop: 26 },
-  devBoxSlot: { marginTop: 14 },
-  devBox: {
-    borderWidth: 1,
-    borderRadius: Radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
-  devBoxTextCol: { flex: 1, gap: 2 },
-  devBoxTitle: { fontSize: 13.5, fontWeight: '700', fontFamily: Fonts.sans },
-  devBoxSub: { fontSize: 12, lineHeight: 16, fontFamily: Fonts.sans },
   resendSlot: { marginTop: 12 },
   differentEmail: {
     alignSelf: 'center',

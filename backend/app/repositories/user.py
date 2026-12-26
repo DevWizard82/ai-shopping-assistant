@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import UserRole
 from app.models import User
 from app.schemas.user import UserCreate, UserUpdate
 
@@ -13,6 +14,12 @@ class UserRepository:
 
     async def get_by_id(self, user_id: UUID) -> User | None:
         result = await self.session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+    async def get_by_id_for_update(self, user_id: UUID) -> User | None:
+        result = await self.session.execute(
+            select(User).where(User.id == user_id).with_for_update()
+        )
         return result.scalar_one_or_none()
 
     async def get_by_email(self, email: str) -> User | None:
@@ -46,6 +53,23 @@ class UserRepository:
         self.session.add(user)
         await self.session.flush()
 
+        return user
+
+    async def create_external(
+        self,
+        *,
+        email: str,
+        full_name: str | None,
+    ) -> User:
+        user = User(
+            email=email,
+            full_name=full_name,
+            hashed_password=None,
+            is_active=True,
+            role=UserRole.USER.value,
+        )
+        self.session.add(user)
+        await self.session.flush()
         return user
 
     async def update(

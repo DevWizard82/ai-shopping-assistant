@@ -4,16 +4,6 @@ import React from 'react';
 import { authApi } from '@/api';
 import ForgotPasswordScreen from '@/components/patterns/forgot-password';
 
-function extractTokenFromResetUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    return parsed.searchParams.get('token');
-  } catch {
-    const match = /[?&]token=([^&]+)/.exec(url);
-    return match ? decodeURIComponent(match[1]) : null;
-  }
-}
-
 export default function ForgotPasswordRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
@@ -22,19 +12,24 @@ export default function ForgotPasswordRoute() {
     <ForgotPasswordScreen
       data={{ email: params.email ?? '' }}
       on={{
-        sendLink: async ({ email }) => {
-          const res = await authApi.forgotPassword({ email });
+        requestOtp: async ({ email }) => {
+          const res = await authApi.requestPasswordResetOtp({ email });
           return {
             expiresInMinutes: res.expires_in_minutes,
-            delivery: res.delivery,
-            devResetUrl: res.dev_reset_url,
+            resendAfterSeconds: res.resend_after_seconds,
           };
         },
-        openResetUrl: (url: string) => {
-          const token = extractTokenFromResetUrl(url);
-          router.push({
-            pathname: '/reset-password',
-            params: token ? { token } : {},
+        verifyOtp: async ({ email, otp }) => {
+          const res = await authApi.verifyPasswordResetOtp({ email, otp });
+          return {
+            resetToken: res.reset_token,
+            expiresInMinutes: res.expires_in_minutes,
+          };
+        },
+        completeReset: async ({ resetToken, newPassword }) => {
+          await authApi.completePasswordReset({
+            reset_token: resetToken,
+            new_password: newPassword,
           });
         },
         back: () => {

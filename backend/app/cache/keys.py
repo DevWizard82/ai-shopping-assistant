@@ -42,6 +42,8 @@ RETAILER_PREFIX = f"{KEY_VERSION}:retailers"
 RETAILER_ITEM_PREFIX = f"{RETAILER_PREFIX}:item"
 RETAILER_LIST_PREFIX = f"{RETAILER_PREFIX}:list"
 
+GOOGLE_AUTH_RATE_LIMIT_PREFIX = f"{KEY_VERSION}:rate_limit:auth_google"
+
 
 def _canonical_id(value: UUID | str) -> str:
     try:
@@ -123,7 +125,14 @@ def retailer_list(
     )
 
 
+def google_auth_rate_limit(ip_hash: str) -> str:
+    if not ip_hash or not ip_hash.strip():
+        raise ValueError("ip_hash must not be empty")
+    return f"{GOOGLE_AUTH_RATE_LIMIT_PREFIX}:{ip_hash.strip()}"
+
+
 __all__ = [
+    "GOOGLE_AUTH_RATE_LIMIT_PREFIX",
     "KEY_VERSION",
     "LISTING_ITEM_PREFIX",
     "LISTING_ITEM_TTL_SECONDS",
@@ -145,6 +154,7 @@ __all__ = [
     "RETAILER_LIST_PREFIX",
     "RETAILER_LIST_TTL_SECONDS",
     "RETAILER_PREFIX",
+    "google_auth_rate_limit",
     "listing_item",
     "listing_list",
     "listing_product",

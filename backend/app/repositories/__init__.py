@@ -1,12 +1,15 @@
 from app.repositories.agent import AgentRunRepository
 from app.repositories.agent_step import AgentRunStepRepository
 from app.repositories.attribute_evidence import AttributeEvidenceRepository
+from app.repositories.consumed_oidc_nonce import ConsumedOidcNonceRepository
+from app.repositories.external_identity import ExternalIdentityRepository
 from app.repositories.ingestion_attempt import IngestionAttemptRepository
 from app.repositories.landed_cost import LandedCostEstimateRepository
 from app.repositories.listing import ListingRepository
 from app.repositories.listing_ingestion_decision import (
     ListingIngestionDecisionRepository,
 )
+from app.repositories.password_reset_otp import PasswordResetOtpRepository
 from app.repositories.price_history import PriceHistoryRepository
 from app.repositories.product import ProductRepository
 from app.repositories.product_candidate import ProductCandidateRepository
@@ -24,10 +27,13 @@ __all__ = [
     "AgentRunRepository",
     "AgentRunStepRepository",
     "AttributeEvidenceRepository",
+    "ConsumedOidcNonceRepository",
+    "ExternalIdentityRepository",
     "IngestionAttemptRepository",
     "LandedCostEstimateRepository",
     "ListingIngestionDecisionRepository",
     "ListingRepository",
+    "PasswordResetOtpRepository",
     "PriceHistoryRepository",
     "ProductCandidateRepository",
     "ProductIdentifierRepository",
