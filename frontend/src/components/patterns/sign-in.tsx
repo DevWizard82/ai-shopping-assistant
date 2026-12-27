@@ -4,6 +4,7 @@ import {
   Compass,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
 } from 'lucide-react-native';
 import React, {
@@ -90,11 +91,14 @@ export type SignInActions = {
   socialSignIn?: (
     provider: 'Apple' | 'Google' | 'Passkey',
   ) => void | Promise<void>;
+  biometricUnlock?: () => void | Promise<void>;
 };
 
 type Props = {
   data?: SignInData;
   on?: SignInActions;
+  biometricLabel?: string;
+  canBiometricUnlock?: boolean;
 };
 
 function messageOf(error: unknown): string {
@@ -450,7 +454,12 @@ function SubmitButton({
 
 // ─── Screen ─────────────────────────────────────────────────────────────────
 
-export default function SignInScreen({ data, on = {} }: Props) {
+export default function SignInScreen({
+  data,
+  on = {},
+  biometricLabel = 'Fingerprint',
+  canBiometricUnlock = false,
+}: Props) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState(data?.email ?? '');
@@ -462,6 +471,7 @@ export default function SignInScreen({ data, on = {} }: Props) {
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [socialBusy, setSocialBusy] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const shake = useSharedValue(0);
@@ -531,6 +541,22 @@ export default function SignInScreen({ data, on = {} }: Props) {
       .then(() => on.socialSignIn?.(provider))
       .catch((e: unknown) => setNotice(messageOf(e)))
       .finally(() => setSocialBusy(false));
+  };
+
+  const handleBiometricUnlock = () => {
+    if (!on.biometricUnlock || biometricBusy) return;
+    setNotice(null);
+    setBiometricBusy(true);
+    Promise.resolve()
+      .then(() => on.biometricUnlock?.())
+      .catch((e: unknown) => {
+        const message = messageOf(e);
+        // Cancellation is not actionable; only show real errors.
+        if (!/cancel/i.test(message)) {
+          setNotice(message);
+        }
+      })
+      .finally(() => setBiometricBusy(false));
   };
 
   const enter = (i: number) =>
@@ -694,6 +720,32 @@ export default function SignInScreen({ data, on = {} }: Props) {
           <Animated.View entering={enter(3)} style={styles.submitSlot}>
             <SubmitButton status={status} onPress={submit} />
           </Animated.View>
+
+          {canBiometricUnlock && on.biometricUnlock ? (
+            <Animated.View entering={enter(3)} style={styles.biometricSlot}>
+              <Tap
+                label={`Unlock with ${biometricLabel}`}
+                onPress={handleBiometricUnlock}
+                to={0.96}
+                hitSlop={0}
+                disabled={biometricBusy || status !== 'idle'}>
+                <View
+                  style={[
+                    styles.biometricBtn,
+                    {
+                      borderColor: c.border,
+                      backgroundColor: c.field,
+                      opacity: biometricBusy ? 0.7 : 1,
+                    },
+                  ]}>
+                  <Fingerprint size={20} color={c.fg} strokeWidth={1.8} />
+                  <Text style={[styles.biometricLabel, { color: c.fg }]}>
+                    {biometricBusy ? 'Verifying…' : `Unlock with ${biometricLabel}`}
+                  </Text>
+                </View>
+              </Tap>
+            </Animated.View>
+          ) : null}
 
           {/* Social & Passkey alternatives */}
           <Animated.View entering={enter(4)} style={styles.dividerRow}>
@@ -926,6 +978,17 @@ const styles = StyleSheet.create({
   forgotLabel: { fontSize: 14, fontWeight: '600', fontFamily: Fonts.sans },
 
   submitSlot: { marginTop: 20 },
+  biometricSlot: { marginTop: 12 },
+  biometricBtn: {
+    height: 52,
+    borderRadius: Radii.md,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  biometricLabel: { fontSize: 15, fontWeight: '600', fontFamily: Fonts.sans },
   submit: {
     height: 58,
     borderRadius: Radii.md,

@@ -33,7 +33,13 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow ShopAI to use Face ID to unlock your account."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
