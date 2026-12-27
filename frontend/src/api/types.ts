@@ -261,6 +261,37 @@ export interface WishlistItemRead {
   created_at: string;
 }
 
+export interface DealNotificationRead {
+  id: string;
+  product_id: string;
+  listing_id: string | null;
+  product_name: string;
+  listing_title: string;
+  retailer_name: string | null;
+  listing_url: string;
+  previous_price: string;
+  current_price: string;
+  currency: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface DealNotificationListRead {
+  items: DealNotificationRead[];
+  total: number;
+  unread_count: number;
+  skip: number;
+  limit: number;
+}
+
+export interface DealNotificationUnreadCountRead {
+  unread_count: number;
+}
+
+export interface DealNotificationMarkReadRead {
+  updated_count: number;
+}
+
 export interface ShippingProfileCreate {
   country_code?: string;
   city: string;

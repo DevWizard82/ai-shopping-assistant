@@ -133,6 +133,7 @@ export default function AppTabs() {
         <TabTrigger name="forgot-password" href="/forgot-password" />
         <TabTrigger name="reset-password" href="/reset-password" />
         <TabTrigger name="login" href="/login" />
+        <TabTrigger name="notifications" href="/notifications" />
       </TabList>
       {mounted && !hideBar ? (
         <LiquidGlassTabBar

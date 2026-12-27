@@ -3,6 +3,9 @@ import type {
   AgentRunCreate,
   AgentRunRead,
   AgentExecutionRead,
+  DealNotificationListRead,
+  DealNotificationMarkReadRead,
+  DealNotificationUnreadCountRead,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
   GoogleAuthRequest,
@@ -258,6 +261,21 @@ export const wishlistApi = {
     apiRequest<WishlistItemRead>('/wishlist/', { method: 'POST', body: data }),
   remove: (itemId: string) =>
     apiRequest<void>(`/wishlist/${itemId}`, { method: 'DELETE' }),
+};
+
+export const notificationsApi = {
+  deals: (skip = 0, limit = 100) =>
+    apiRequest<DealNotificationListRead>('/notifications/deals', {
+      query: { skip, limit },
+    }),
+  unreadDealCount: () =>
+    apiRequest<DealNotificationUnreadCountRead>(
+      '/notifications/deals/unread-count',
+    ),
+  markDealsRead: () =>
+    apiRequest<DealNotificationMarkReadRead>('/notifications/deals/read', {
+      method: 'PATCH',
+    }),
 };
 
 export const shippingProfilesApi = {

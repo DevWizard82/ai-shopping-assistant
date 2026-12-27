@@ -29,6 +29,7 @@ from app.repositories import (
     RetailerRepository,
 )
 from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
+from app.services.deal_notification import DealNotificationService
 
 
 class ListingService:
@@ -196,7 +197,7 @@ class ListingService:
                 updated.price != previous_price
                 or updated.currency != previous_currency
             ):
-                await self.price_history.create_observation(
+                price_history = await self.price_history.create_observation(
                     updated,
                     price=updated.price,
                     currency=updated.currency,
@@ -204,6 +205,12 @@ class ListingService:
                     source_kind=PriceSource.LISTING_UPDATE,
                     availability=updated.availability,
                     condition=updated.condition,
+                )
+                await DealNotificationService(self.session).record_price_drop(
+                    updated,
+                    price_history,
+                    previous_price=previous_price,
+                    previous_currency=previous_currency,
                 )
             await self.session.commit()
 
