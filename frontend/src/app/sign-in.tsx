@@ -8,7 +8,14 @@ import { useGoogleSignIn } from '@/hooks/use-google-auth';
 export default function SignInRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
-  const { isAuthenticated, login, completeOnboarding } = useApp();
+  const {
+    isAuthenticated,
+    login,
+    completeOnboarding,
+    biometricLabel,
+    canBiometricUnlock,
+    unlockWithBiometrics,
+  } = useApp();
   const { signInWithGoogle } = useGoogleSignIn();
 
   useEffect(() => {
@@ -23,6 +30,8 @@ export default function SignInRoute() {
   return (
     <SignInScreen
       data={{ email: params.email ?? '' }}
+      biometricLabel={biometricLabel}
+      canBiometricUnlock={canBiometricUnlock}
       on={{
         signIn: async ({ email, password }) => {
           completeOnboarding();
@@ -40,6 +49,10 @@ export default function SignInRoute() {
         socialSignIn: async (provider) => {
           if (provider !== 'Google') return;
           await signInWithGoogle();
+          completeOnboarding();
+        },
+        biometricUnlock: async () => {
+          await unlockWithBiometrics();
           completeOnboarding();
         },
       }}

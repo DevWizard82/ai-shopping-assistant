@@ -4,6 +4,7 @@ import {
   Calculator,
   Check,
   Compass,
+  Fingerprint,
   Heart,
   KeyRound,
   Lock,
@@ -183,6 +184,12 @@ export default function AccountScreen() {
     logout,
     refreshUser,
     setUser,
+    biometricAvailable,
+    biometricEnrolled,
+    biometricEnabled,
+    biometricLabel,
+    enableBiometrics,
+    disableBiometrics,
   } = useApp();
   const { signInWithGoogle } = useGoogleSignIn();
 
@@ -224,6 +231,8 @@ export default function AccountScreen() {
   // Security / account deletion
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const [biometricNotice, setBiometricNotice] = useState<string | null>(null);
 
   // Admin tools
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -536,6 +545,27 @@ export default function AccountScreen() {
             ? err.message
             : 'Could not remove delivery address',
       });
+    }
+  };
+
+  const handleToggleBiometrics = async () => {
+    if (biometricBusy) return;
+    setBiometricNotice(null);
+    setBiometricBusy(true);
+    try {
+      if (biometricEnabled) {
+        await disableBiometrics();
+        setBiometricNotice(`${biometricLabel} unlock disabled.`);
+      } else {
+        await enableBiometrics();
+        setBiometricNotice(`${biometricLabel} unlock enabled.`);
+      }
+    } catch (err) {
+      setBiometricNotice(
+        err instanceof Error ? err.message : 'Could not update biometric unlock.',
+      );
+    } finally {
+      setBiometricBusy(false);
     }
   };
 
@@ -1673,6 +1703,7 @@ export default function AccountScreen() {
         subtitle="Manage your password and account lifecycle"
         onClose={() => {
           setDeleteArmed(false);
+          setBiometricNotice(null);
           setActiveSheet(null);
         }}>
         <View
@@ -1704,6 +1735,58 @@ export default function AccountScreen() {
             {memberSince ? ` · ${memberSince}` : ''}
           </Text>
         </View>
+
+        {biometricAvailable ? (
+          <View
+            style={[
+              styles.statusPanel,
+              {
+                backgroundColor: theme.surfaceSubtle,
+                borderColor: theme.border,
+              },
+            ]}>
+            <View style={styles.rowBetween}>
+              <View style={[styles.inlineRow, { flex: 1 }]}>
+                <Fingerprint
+                  size={18}
+                  color={biometricEnabled ? theme.emerald : theme.inkSecondary}
+                  strokeWidth={1.9}
+                />
+                <View style={styles.biometricTextWrap}>
+                  <Text style={[styles.formHeading, { color: theme.ink }]}>
+                    {biometricLabel} unlock
+                  </Text>
+                  <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+                    {biometricEnabled
+                      ? `Use ${biometricLabel.toLowerCase()} to unlock your saved session.`
+                      : biometricEnrolled
+                        ? `Require ${biometricLabel.toLowerCase()} before restoring your session on this device.`
+                        : `No ${biometricLabel.toLowerCase()} is enrolled on this device.`}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            {biometricNotice ? (
+              <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+                {biometricNotice}
+              </Text>
+            ) : null}
+            <Button
+              label={
+                biometricBusy
+                  ? 'Please wait...'
+                  : biometricEnabled
+                    ? `Disable ${biometricLabel.toLowerCase()}`
+                    : `Enable ${biometricLabel.toLowerCase()}`
+              }
+              variant={biometricEnabled ? 'secondary' : 'primary'}
+              size="md"
+              loading={biometricBusy}
+              disabled={biometricBusy || (!biometricEnabled && !biometricEnrolled)}
+              onPress={() => void handleToggleBiometrics()}
+            />
+          </View>
+        ) : null}
 
         <Button
           label="Reset password"
@@ -2471,6 +2554,10 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     padding: 14,
     gap: 8,
+  },
+  biometricTextWrap: {
+    flex: 1,
+    gap: 2,
   },
   dangerZone: {
     gap: 10,
