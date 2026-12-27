@@ -106,7 +106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [biometricAvailable, setBiometricAvailable] = useState<boolean>(false);
   const [biometricEnrolled, setBiometricEnrolled] = useState<boolean>(false);
   const [biometricEnabled, setBiometricEnabled] = useState<boolean>(false);
-  const [biometricLabel, setBiometricLabel] = useState<string>('Biometrics');
+  const [biometricLabel, setBiometricLabel] = useState<string>('Fingerprint / Face ID');
   const pendingBiometricRecord = useRef<AuthRecord | null>(null);
   const [canBiometricUnlock, setCanBiometricUnlock] = useState<boolean>(false);
   const bootstrapped = useRef(false);
