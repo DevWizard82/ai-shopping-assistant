@@ -99,6 +99,8 @@ type Props = {
   on?: SignInActions;
   biometricLabel?: string;
   canBiometricUnlock?: boolean;
+  biometricAvailable?: boolean;
+  biometricEnrolled?: boolean;
 };
 
 function messageOf(error: unknown): string {
@@ -457,8 +459,10 @@ function SubmitButton({
 export default function SignInScreen({
   data,
   on = {},
-  biometricLabel = 'Fingerprint',
+  biometricLabel = 'Fingerprint / Face ID',
   canBiometricUnlock = false,
+  biometricAvailable = false,
+  biometricEnrolled = false,
 }: Props) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
@@ -721,29 +725,47 @@ export default function SignInScreen({
             <SubmitButton status={status} onPress={submit} />
           </Animated.View>
 
-          {canBiometricUnlock && on.biometricUnlock ? (
+          {on.biometricUnlock ? (
             <Animated.View entering={enter(3)} style={styles.biometricSlot}>
               <Tap
                 label={`Unlock with ${biometricLabel}`}
                 onPress={handleBiometricUnlock}
                 to={0.96}
                 hitSlop={0}
-                disabled={biometricBusy || status !== 'idle'}>
+                disabled={
+                  !canBiometricUnlock || biometricBusy || status !== 'idle'
+                }>
                 <View
                   style={[
                     styles.biometricBtn,
                     {
                       borderColor: c.border,
                       backgroundColor: c.field,
-                      opacity: biometricBusy ? 0.7 : 1,
+                      opacity:
+                        !canBiometricUnlock || biometricBusy ? 0.55 : 1,
                     },
                   ]}>
                   <Fingerprint size={20} color={c.fg} strokeWidth={1.8} />
                   <Text style={[styles.biometricLabel, { color: c.fg }]}>
-                    {biometricBusy ? 'Verifying…' : `Unlock with ${biometricLabel}`}
+                    {biometricBusy
+                      ? 'Verifying…'
+                      : `Unlock with ${biometricLabel}`}
                   </Text>
                 </View>
               </Tap>
+              {!canBiometricUnlock ? (
+                <Text
+                  style={[
+                    styles.biometricHint,
+                    { color: c.muted },
+                  ]}>
+                  {!biometricAvailable
+                    ? 'Fingerprint / Face ID unlock is available in the native iOS / Android app.'
+                    : !biometricEnrolled
+                      ? 'Enroll a fingerprint or Face ID in your device settings, then enable it in Account → Security.'
+                      : 'Sign in once and enable biometric unlock in Account → Security.'}
+                </Text>
+              ) : null}
             </Animated.View>
           ) : null}
 
@@ -989,6 +1011,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   biometricLabel: { fontSize: 15, fontWeight: '600', fontFamily: Fonts.sans },
+  biometricHint: {
+    marginTop: 8,
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: 'center',
+    fontFamily: Fonts.sans,
+  },
   submit: {
     height: 58,
     borderRadius: Radii.md,

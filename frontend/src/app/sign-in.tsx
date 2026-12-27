@@ -13,6 +13,8 @@ export default function SignInRoute() {
     login,
     completeOnboarding,
     biometricLabel,
+    biometricAvailable,
+    biometricEnrolled,
     canBiometricUnlock,
     unlockWithBiometrics,
   } = useApp();
@@ -32,6 +34,8 @@ export default function SignInRoute() {
       data={{ email: params.email ?? '' }}
       biometricLabel={biometricLabel}
       canBiometricUnlock={canBiometricUnlock}
+      biometricAvailable={biometricAvailable}
+      biometricEnrolled={biometricEnrolled}
       on={{
         signIn: async ({ email, password }) => {
           completeOnboarding();

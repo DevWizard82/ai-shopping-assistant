@@ -10,7 +10,7 @@ export type BiometricSupport = {
   label: string;
 };
 
-const DEFAULT_LABEL = 'Biometrics';
+const DEFAULT_LABEL = 'Fingerprint / Face ID';
 
 async function getLocalAuthentication() {
   if (Platform.OS === 'web') return null;

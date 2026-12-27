@@ -1736,57 +1736,61 @@ export default function AccountScreen() {
           </Text>
         </View>
 
-        {biometricAvailable ? (
-          <View
-            style={[
-              styles.statusPanel,
-              {
-                backgroundColor: theme.surfaceSubtle,
-                borderColor: theme.border,
-              },
-            ]}>
-            <View style={styles.rowBetween}>
-              <View style={[styles.inlineRow, { flex: 1 }]}>
-                <Fingerprint
-                  size={18}
-                  color={biometricEnabled ? theme.emerald : theme.inkSecondary}
-                  strokeWidth={1.9}
-                />
-                <View style={styles.biometricTextWrap}>
-                  <Text style={[styles.formHeading, { color: theme.ink }]}>
-                    {biometricLabel} unlock
-                  </Text>
-                  <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
-                    {biometricEnabled
+        <View
+          style={[
+            styles.statusPanel,
+            {
+              backgroundColor: theme.surfaceSubtle,
+              borderColor: theme.border,
+            },
+          ]}>
+          <View style={styles.rowBetween}>
+            <View style={[styles.inlineRow, { flex: 1 }]}>
+              <Fingerprint
+                size={18}
+                color={biometricEnabled ? theme.emerald : theme.inkSecondary}
+                strokeWidth={1.9}
+              />
+              <View style={styles.biometricTextWrap}>
+                <Text style={[styles.formHeading, { color: theme.ink }]}>
+                  {biometricLabel} unlock
+                </Text>
+                <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+                  {!biometricAvailable
+                    ? 'Fingerprint / Face ID unlock is available on iOS and Android devices (native build or Expo Go).'
+                    : biometricEnabled
                       ? `Use ${biometricLabel.toLowerCase()} to unlock your saved session.`
                       : biometricEnrolled
                         ? `Require ${biometricLabel.toLowerCase()} before restoring your session on this device.`
                         : `No ${biometricLabel.toLowerCase()} is enrolled on this device.`}
-                  </Text>
-                </View>
+                </Text>
               </View>
             </View>
-            {biometricNotice ? (
-              <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
-                {biometricNotice}
-              </Text>
-            ) : null}
-            <Button
-              label={
-                biometricBusy
-                  ? 'Please wait...'
-                  : biometricEnabled
-                    ? `Disable ${biometricLabel.toLowerCase()}`
-                    : `Enable ${biometricLabel.toLowerCase()}`
-              }
-              variant={biometricEnabled ? 'secondary' : 'primary'}
-              size="md"
-              loading={biometricBusy}
-              disabled={biometricBusy || (!biometricEnabled && !biometricEnrolled)}
-              onPress={() => void handleToggleBiometrics()}
-            />
           </View>
-        ) : null}
+          {biometricNotice ? (
+            <Text style={[styles.metaCopy, { color: theme.inkSecondary }]}>
+              {biometricNotice}
+            </Text>
+          ) : null}
+          <Button
+            label={
+              biometricBusy
+                ? 'Please wait...'
+                : biometricEnabled
+                  ? `Disable ${biometricLabel.toLowerCase()}`
+                  : `Enable ${biometricLabel.toLowerCase()}`
+            }
+            variant={biometricEnabled ? 'secondary' : 'primary'}
+            size="md"
+            loading={biometricBusy}
+            disabled={
+              biometricBusy ||
+              !biometricAvailable ||
+              (!biometricEnabled && !biometricEnrolled)
+            }
+            onPress={() => void handleToggleBiometrics()}
+          />
+        </View>
 
         <Button
           label="Reset password"
