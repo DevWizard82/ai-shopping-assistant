@@ -1,7 +1,8 @@
 import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
+  Activity,
   ArrowUpRight,
   Bell,
   ChevronRight,
@@ -31,6 +32,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   listingsApi,
+  notificationsApi,
   priceHistoryApi,
   productsApi,
   retailersApi,
@@ -132,6 +134,7 @@ export default function HomeScreen() {
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
   const [listings, setListings] = useState<ListingRead[]>([]);
   const [wishlist, setWishlist] = useState<WishlistItemRead[]>([]);
+  const [unreadDealCount, setUnreadDealCount] = useState(0);
   const [loading, setLoading] = useState(false);
 
   // Filters & drawers
@@ -191,6 +194,32 @@ export default function HomeScreen() {
   useEffect(() => {
     void loadMarket();
   }, [loadMarket, apiBaseUrl]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) {
+        setUnreadDealCount(0);
+        return undefined;
+      }
+
+      let active = true;
+      const refreshUnreadCount = async () => {
+        try {
+          const result = await notificationsApi.unreadDealCount();
+          if (active) setUnreadDealCount(result.unread_count);
+        } catch {
+          if (active) setUnreadDealCount(0);
+        }
+      };
+
+      void refreshUnreadCount();
+      const interval = setInterval(() => void refreshUnreadCount(), 30_000);
+      return () => {
+        active = false;
+        clearInterval(interval);
+      };
+    }, [isAuthenticated]),
+  );
 
   const comparedAll = useMemo<ComparedProduct[]>(() => {
     const byProduct = new Map<string, ListingRead[]>();
@@ -557,7 +586,7 @@ export default function HomeScreen() {
           />
         }>
         <View style={[styles.container, { maxWidth: MaxContentWidth }]}>
-          {/* 1. HEADER: Brand wordmark + subtitle on left, circular Search & Bell buttons on right */}
+          {/* 1. HEADER: Brand wordmark + subtitle on left, app actions on right */}
           <View style={styles.topHeader}>
             <View style={styles.brandStack}>
               <View style={styles.brandWordmarkRow}>
@@ -601,7 +630,7 @@ export default function HomeScreen() {
                   setAlertsOpen((v) => !v);
                   setSearchOpen(false);
                 }}
-                accessibilityLabel="Market status and alerts"
+                accessibilityLabel="Market overview"
                 style={({ pressed }) => [
                   styles.iconCircle,
                   {
@@ -611,26 +640,42 @@ export default function HomeScreen() {
                     opacity: pressed ? 0.8 : 1,
                   },
                 ]}>
-                <Bell
+                <Activity
                   size={19}
                   color={alertsOpen ? theme.ctaText : theme.ink}
                   strokeWidth={1.8}
                 />
-                <View
-                  style={[
-                    styles.notifDot,
-                    {
-                      backgroundColor:
-                        health.status === 'online'
-                          ? '#E5484D'
-                          : theme.inkTertiary,
-                      borderColor: alertsOpen
-                        ? theme.ctaBg
-                        : theme.surfaceSubtle,
-                    },
-                  ]}
-                />
               </Pressable>
+
+              {isAuthenticated ? (
+                <Pressable
+                  onPress={() => {
+                    setAlertsOpen(false);
+                    setSearchOpen(false);
+                    router.push('/notifications');
+                  }}
+                  accessibilityLabel={
+                    unreadDealCount > 0
+                      ? `Deal notifications, ${unreadDealCount} unread`
+                      : 'Deal notifications'
+                  }
+                  style={({ pressed }) => [
+                    styles.iconCircle,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}>
+                  <Bell size={19} color={theme.ink} strokeWidth={1.8} />
+                  {unreadDealCount > 0 ? (
+                    <View style={styles.notifBadge}>
+                      <Text style={styles.notifBadgeText}>
+                        {unreadDealCount > 9 ? '9+' : unreadDealCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              ) : null}
             </View>
           </View>
 
@@ -1569,14 +1614,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  notifDot: {
+  notifBadge: {
     position: 'absolute',
-    top: 10,
-    right: 11,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    top: 4,
+    right: 2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E5484D',
     borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  notifBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
   },
 
   /* Inline Drawers (Search & Alerts) */

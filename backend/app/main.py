@@ -16,6 +16,7 @@ from app.api.routes import (
     landed_cost,
     listings,
     matching,
+    notifications,
     normalization,
     price_history,
     products,
@@ -143,6 +144,11 @@ app.include_router(
     shopping.router, prefix=f"{prefix}/shopping-sessions", tags=["Shopping Sessions"]
 )
 app.include_router(wishlist.router, prefix=f"{prefix}/wishlist", tags=["Wishlist"])
+app.include_router(
+    notifications.router,
+    prefix=f"{prefix}/notifications",
+    tags=["Notifications"],
+)
 app.include_router(
     shipping.router, prefix=f"{prefix}/shipping-profiles", tags=["Shipping Profiles"]
 )
