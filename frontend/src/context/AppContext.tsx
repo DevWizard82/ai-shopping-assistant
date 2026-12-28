@@ -20,15 +20,29 @@ import {
   type UserRead,
   type UserRole,
 } from '@/api';
+import {
+  authenticateBiometric,
+  getBiometricSupport,
+} from '@/lib/biometric-auth';
 import { completeGoogleLogin } from '@/lib/google-auth';
 import { decodeJwtPayload, isTokenExpired } from '@/lib/jwt';
+import {
+  biometricFailureMessage,
+  canBiometricallyUnlock,
+  shouldRequireBiometricUnlock,
+} from '@/lib/biometric-session';
 import { apiOrigin, normalizeApiBaseUrl } from '@/lib/origin';
 import { canManageCatalogue } from '@/lib/roles';
-import { apiUrlStorage, authStorage, storage } from '@/lib/storage';
+import {
+  apiUrlStorage,
+  authStorage,
+  biometricPreferenceStorage,
+  storage,
+} from '@/lib/storage';
+import type { AuthRecord } from '@/lib/auth-storage';
 
 const STORAGE_ONBOARDING_KEY = 'aisa_onboarding_seen';
 const STORAGE_NEEDS_TOUR_KEY = 'aisa_needs_tour';
-
 export interface HealthState {
   status: 'idle' | 'checking' | 'online' | 'offline';
   data: HealthResponse | null;
@@ -67,6 +81,15 @@ interface AppContextValue {
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: (user: UserRead | null) => void;
+  biometricAvailable: boolean;
+  biometricEnrolled: boolean;
+  biometricEnabled: boolean;
+  biometricRestorePending: boolean;
+  biometricLabel: string;
+  canBiometricUnlock: boolean;
+  enableBiometrics: () => Promise<void>;
+  disableBiometrics: () => Promise<void>;
+  unlockWithBiometrics: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -89,6 +112,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     data: null,
     error: null,
   });
+  const [biometricAvailable, setBiometricAvailable] = useState<boolean>(false);
+  const [biometricEnrolled, setBiometricEnrolled] = useState<boolean>(false);
+  const [biometricEnabled, setBiometricEnabled] = useState<boolean>(false);
+  const [biometricRestorePending, setBiometricRestorePending] =
+    useState<boolean>(false);
+  const [biometricLabel, setBiometricLabel] = useState<string>('Fingerprint / Face ID');
+  const pendingBiometricRecord = useRef<AuthRecord | null>(null);
+  const [canBiometricUnlock, setCanBiometricUnlock] = useState<boolean>(false);
   const bootstrapped = useRef(false);
 
   const decodedToken = useMemo(() => {
@@ -120,6 +151,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // fallback is used.
     }
     storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
+    pendingBiometricRecord.current = null;
+    setCanBiometricUnlock(false);
+    setBiometricRestorePending(false);
     configureApiClient({ token: null, tokenOrigin: null });
     setToken(null);
     setTokenOrigin(null);
@@ -142,6 +176,76 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     storage.removeItem(STORAGE_ONBOARDING_KEY);
     setHasSeenOnboarding(false);
   }, []);
+
+  const disableBiometrics = useCallback(async () => {
+    await biometricPreferenceStorage.clear();
+    setBiometricEnabled(false);
+  }, []);
+
+  const enableBiometrics = useCallback(async () => {
+    const support = await getBiometricSupport();
+    setBiometricAvailable(support.available);
+    setBiometricEnrolled(support.enrolled);
+    setBiometricLabel(support.label);
+
+    if (!support.available || !support.enrolled) {
+      throw new Error(
+        !support.available
+          ? 'Biometric authentication is not available on this device.'
+          : `No ${support.label.toLowerCase()} is enrolled on this device. Add one in your device settings first.`,
+      );
+    }
+
+    const result = await authenticateBiometric(`Confirm your ${support.label.toLowerCase()} to enable unlock`);
+    const failureMessage = biometricFailureMessage(result, 'confirm');
+    if (failureMessage) {
+      throw new Error(failureMessage);
+    }
+
+    await biometricPreferenceStorage.write('1');
+    setBiometricEnabled(true);
+  }, []);
+
+  const restoreAuthRecord = useCallback(async (record: AuthRecord) => {
+    configureApiClient({
+      token: record.token,
+      tokenOrigin: record.origin,
+    });
+    setToken(record.token);
+    setTokenOrigin(record.origin);
+
+    const decoded = decodeJwtPayload(record.token);
+    if (decoded?.sub) {
+      try {
+        const profile = await usersApi.get(decoded.sub);
+        setUser(profile);
+      } catch {
+        // Token is valid even if profile fetch momentarily fails.
+      }
+    }
+  }, []);
+
+  const unlockWithBiometrics = useCallback(async () => {
+    const record = pendingBiometricRecord.current;
+    if (!record) {
+      throw new Error('No saved session to unlock. Sign in with your password first.');
+    }
+
+    const support = await getBiometricSupport();
+    const label = support.label || biometricLabel;
+    const result = await authenticateBiometric(`Unlock ShopAI with your ${label.toLowerCase()}`);
+    const failureMessage = biometricFailureMessage(result, 'unlock');
+    if (failureMessage) {
+      throw new Error(failureMessage);
+    }
+
+    pendingBiometricRecord.current = null;
+    setCanBiometricUnlock(false);
+    setBiometricRestorePending(false);
+    const pendingTour = storage.getItem(STORAGE_NEEDS_TOUR_KEY) === '1';
+    setNeedsTour(pendingTour);
+    await restoreAuthRecord(record);
+  }, [biometricLabel, restoreAuthRecord]);
 
   const checkHealth = useCallback(
     async (overrideUrl?: string) => {
@@ -182,8 +286,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const bootstrap = async () => {
       const onboardingSeen = storage.getItem(STORAGE_ONBOARDING_KEY) === '1';
       const pendingTour = storage.getItem(STORAGE_NEEDS_TOUR_KEY) === '1';
+      let biometricPrefEnabled = false;
+      try {
+        biometricPrefEnabled =
+          (await biometricPreferenceStorage.read()) === '1';
+      } catch {
+        biometricPrefEnabled = true;
+      }
       if (active) {
         setHasSeenOnboarding(onboardingSeen);
+        setBiometricEnabled(biometricPrefEnabled);
+      }
+
+      const biometricSupport = await getBiometricSupport();
+      if (active) {
+        setBiometricAvailable(biometricSupport.available);
+        setBiometricEnrolled(biometricSupport.enrolled);
+        setBiometricLabel(biometricSupport.label);
       }
 
       let savedUrl: string | null = null;
@@ -226,11 +345,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (isTrusted) {
         const record = await authStorage.read();
+        const hasTrustedValidSession = Boolean(
+          record &&
+            record.origin === nextOrigin &&
+            !isTokenExpired(record.token),
+        );
         if (
           record &&
-          record.origin === nextOrigin &&
-          !isTokenExpired(record.token)
+          shouldRequireBiometricUnlock(
+            biometricPrefEnabled,
+            hasTrustedValidSession,
+          )
         ) {
+          pendingBiometricRecord.current = record;
+          if (active) {
+            setCanBiometricUnlock(
+              canBiometricallyUnlock(
+                biometricPrefEnabled,
+                hasTrustedValidSession,
+                biometricSupport.available,
+                biometricSupport.enrolled,
+              ),
+            );
+            setBiometricRestorePending(true);
+            router.replace('/sign-in');
+          }
+        } else if (record && hasTrustedValidSession) {
           configureApiClient({
             token: record.token,
             tokenOrigin: record.origin,
@@ -323,6 +463,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
       setNeedsTour(false);
+      pendingBiometricRecord.current = null;
+      setCanBiometricUnlock(false);
+      setBiometricRestorePending(false);
       configureApiClient({
         token: response.access_token,
         tokenOrigin: origin,
@@ -355,9 +498,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         api: (payload) => authApi.google(payload),
         storage: authStorage,
         configure: (config) => configureApiClient(config),
-        setSession: (nextToken, tokenOrigin) => {
+        setSession: (nextToken, nextTokenOrigin) => {
+          pendingBiometricRecord.current = null;
+          setCanBiometricUnlock(false);
+          setBiometricRestorePending(false);
           setToken(nextToken);
-          setTokenOrigin(tokenOrigin);
+          setTokenOrigin(nextTokenOrigin);
         },
         decodeSubject: (nextToken) =>
           decodeJwtPayload(nextToken)?.sub ?? null,
@@ -398,6 +544,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       storage.setItem(STORAGE_ONBOARDING_KEY, '1');
       setNeedsTour(false);
       setHasSeenOnboarding(true);
+      pendingBiometricRecord.current = null;
+      setCanBiometricUnlock(false);
+      setBiometricRestorePending(false);
       configureApiClient({
         token: response.access_token,
         tokenOrigin: origin,
@@ -464,6 +613,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       logout,
       refreshUser,
       setUser,
+      biometricAvailable,
+      biometricEnrolled,
+      biometricEnabled,
+      biometricRestorePending,
+      biometricLabel,
+      canBiometricUnlock,
+      enableBiometrics,
+      disableBiometrics,
+      unlockWithBiometrics,
     }),
     [
       apiBaseUrl,
@@ -492,6 +650,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       loginAsDemo,
       logout,
       refreshUser,
+      biometricAvailable,
+      biometricEnrolled,
+      biometricEnabled,
+      biometricRestorePending,
+      biometricLabel,
+      canBiometricUnlock,
+      enableBiometrics,
+      disableBiometrics,
+      unlockWithBiometrics,
     ],
   );
 

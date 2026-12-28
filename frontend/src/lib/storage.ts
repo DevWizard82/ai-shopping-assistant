@@ -54,6 +54,22 @@ export const apiUrlStorage = new ValueStorage(
   'aisa_api_base_url',
 );
 
+const biometricPreferenceStore: AsyncKeyValueStore = {
+  getItemAsync: (key) =>
+    Platform.OS === 'web' ? Promise.resolve(null) : secureStore.getItemAsync(key),
+  setItemAsync: (key, value) =>
+    Platform.OS === 'web'
+      ? Promise.reject(new Error('Biometric preferences require a native device.'))
+      : secureStore.setItemAsync(key, value),
+  deleteItemAsync: (key) =>
+    Platform.OS === 'web' ? Promise.resolve() : secureStore.deleteItemAsync(key),
+};
+
+export const biometricPreferenceStorage = new ValueStorage(
+  biometricPreferenceStore,
+  'aisa_biometric_enabled',
+);
+
 const memoryPrefs = new Map<string, string>();
 
 /**

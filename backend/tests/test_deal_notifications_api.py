@@ -61,9 +61,10 @@ async def test_price_drop_notifies_all_active_users(
 
 
 async def test_reading_deal_inbox_clears_only_current_users_badge(
-    client, user_a, product, curator_headers
+    client, user_a, user_b, product, curator_headers
 ):
-    _, headers = user_a
+    _, headers_a = user_a
+    _, headers_b = user_b
     listing = await _create_listing(client, curator_headers, product)
     await client.patch(
         f"/api/v1/listings/{listing['id']}",
@@ -72,21 +73,31 @@ async def test_reading_deal_inbox_clears_only_current_users_badge(
     )
 
     marked = await client.patch(
-        "/api/v1/notifications/deals/read", headers=headers
+        "/api/v1/notifications/deals/read", headers=headers_a
     )
     assert marked.status_code == 200, marked.text
     assert marked.json() == {"updated_count": 1}
 
     count = await client.get(
-        "/api/v1/notifications/deals/unread-count", headers=headers
+        "/api/v1/notifications/deals/unread-count", headers=headers_a
     )
     assert count.status_code == 200, count.text
     assert count.json() == {"unread_count": 0}
 
     listing_after = await client.get(
-        "/api/v1/notifications/deals", headers=headers
+        "/api/v1/notifications/deals", headers=headers_a
     )
     assert listing_after.json()["items"][0]["is_read"] is True
+    other_user_count = await client.get(
+        "/api/v1/notifications/deals/unread-count", headers=headers_b
+    )
+    assert other_user_count.status_code == 200, other_user_count.text
+    assert other_user_count.json() == {"unread_count": 1}
+
+
+async def test_deal_notifications_require_authentication(client):
+    response = await client.get("/api/v1/notifications/deals")
+    assert response.status_code == 401
 
 
 async def test_only_lower_prices_create_deal_notifications(
