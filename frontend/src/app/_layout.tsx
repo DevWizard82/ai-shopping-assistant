@@ -64,16 +64,33 @@ function WebBrowserAuthCompletion() {
 function OnboardingGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { storageReady, hasSeenOnboarding, isAuthenticated } = useApp();
+  const {
+    storageReady,
+    hasSeenOnboarding,
+    isAuthenticated,
+    biometricRestorePending,
+  } = useApp();
 
   useEffect(() => {
     if (!storageReady) return;
     const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
 
+    if (biometricRestorePending && pathname !== '/sign-in') {
+      router.replace('/sign-in');
+      return;
+    }
+
     if (!hasSeenOnboarding && !isAuthenticated && !isPublicAuthRoute) {
       router.replace('/welcome-carousel');
     }
-  }, [storageReady, hasSeenOnboarding, isAuthenticated, pathname, router]);
+  }, [
+    storageReady,
+    hasSeenOnboarding,
+    isAuthenticated,
+    biometricRestorePending,
+    pathname,
+    router,
+  ]);
 
   return <>{children}</>;
 }

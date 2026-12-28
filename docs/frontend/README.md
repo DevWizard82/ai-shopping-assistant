@@ -85,7 +85,8 @@ frontend/
 | Explore Deals | `src/app/catalog.tsx` | Product, retailer, listing and price-history management; Deals, Offers and My Estimates segments; normalized attributes, offers, matching, retailer search/ingestion, landed-cost forms/history and the owner-only landed-cost insight panel |
 | Ask AI | `src/app/sessions.tsx` | Authenticated read-only catalogue assistant backed exclusively by real backend execution (`POST /agent-runs/`, `POST /agent-runs/{run_id}/execute`, `GET /agent-runs/session/{session_id}`, `GET /agent-runs/{run_id}/steps`, via pure helpers in `src/lib/agent-execution.ts`). Renders persisted answers, statuses, `agent_run_steps`, tool evidence, resolved `product_ids` (and their stored offers), evidence-backed HTTP(S) sources, limitations, and explicit failure/empty/auth-required states. Does not perform client-side keyword search, listing fallbacks, fabricated traces, or client-generated `search_results` writes. External live retailer search is not yet implemented. |
 | My List | `src/app/wishlist.tsx` | Saved products, add/remove |
-| Profile | `src/app/account.tsx` | Sign in/register, profile update, shipping-profile CRUD/default, API base URL and health check |
+| Profile | `src/app/account.tsx` | Sign in/register, profile update, shipping-profile CRUD/default, biometric opt-in, API base URL and health check |
+| Notifications | `src/app/notifications.tsx` | Owner-scoped deal inbox; alerts stay unread until the user chooses “Mark all read” |
 
 Additional routes: `welcome-carousel`, `sign-in`, `sign-up`, `login`,
 `forgot-password`, `reset-password` and `search`.
@@ -102,6 +103,18 @@ display a notice instead of opening a provider.
 flow against the real API and offers a "Continue to sign in" action.
 `reset-password` is retained for the legacy link-based reset flow. Neither route
 receives or displays the OTP from the API; the code only arrives by email.
+
+Native biometric unlock is opt-in. The preference is stored with
+`expo-secure-store`; when enabled, a valid saved session is not restored until
+biometric authentication succeeds. Devices without biometric hardware or
+enrollment remain signed out and can use the regular password form. Cancelling
+or failing biometric authentication does not restore the saved session. Web
+does not enable biometric unlock.
+
+The notifications inbox combines persisted owner-scoped deal alerts with
+explicitly labeled local demo alerts when demo products are present. Loading
+the inbox does not mark either kind as read; only the explicit “Mark all read”
+action changes their read state.
 
 The app renders normalized attributes and offers, runs product matching between two persisted products, exposes retailer search plus curator-only ingestion, and creates/opens landed-cost estimates. Without a registered retailer adapter, search and ingestion report the backend's unavailable-adapter error instead of returning simulated results. Landed-cost results are shown as complete, partial or unavailable exactly as the backend reports them.
 
@@ -136,6 +149,10 @@ which is a known weakness.
   `expo-secure-store`; web keeps the token in memory only. Web tokens are
   **not** written to `localStorage`, `sessionStorage` or IndexedDB, so a full
   browser reload requires signing in again.
+- On native, biometric opt-in is also persisted in `expo-secure-store`. A saved
+  session with that preference enabled stays locked until biometric
+  authentication succeeds; unavailable or unenrolled biometrics leave the
+  password sign-in form available instead of restoring the token.
 - The API origin must be explicitly trusted. A persisted API URL is not
   trusted automatically, and the token is bound to the origin it
   authenticated against. Changing the origin clears authentication before
@@ -203,7 +220,13 @@ which is a known weakness.
 - A dedicated review screen for ingestion outcomes; results are shown inline in the Catalogue retailer card.
 - Price statistics, trend classification and deal evaluation (A4.3+); the current panel shows history only.
 - A complete Moroccan landed-cost total until verified customs rules and FX rates exist; the UI reports the backend's partial/unavailable result instead of inventing one.
-- Automated UI/component tests. `node:test` covers storage, origin handling, normalized attribute formatting, matching result formatting, retailer integration formatting, landed-cost formatting, mocked Google auth helpers (`src/lib/google-auth.test.ts`) and the Expo WebBrowser popup callback protocol (`src/lib/google-auth-web.test.ts`, exercising the real `expo-web-browser` web implementation in a DOM harness) only; it does not render screens or exchange real Google tokens.
+- Automated UI/component tests. `node:test` covers storage, origin handling,
+  biometric-session decisions, normalized attribute formatting, matching
+  result formatting, retailer integration formatting, landed-cost formatting,
+  mocked Google auth helpers (`src/lib/google-auth.test.ts`) and the Expo
+  WebBrowser popup callback protocol (`src/lib/google-auth-web.test.ts`,
+  exercising the real `expo-web-browser` web implementation in a DOM harness)
+  only; it does not render screens or exchange real Google tokens.
 - Native Google Sign-In setup is manual: `app.json` has no `ios.bundleIdentifier` or `android.package` yet, so iOS/Android OAuth clients and a dev/production build must be configured before live native login can work.
 - Account linking for an existing password email is intentionally not implemented (the backend returns `409`); no in-session link flow exists.
 - A web token strategy that resists XSS (for example HttpOnly cookies/BFF).
