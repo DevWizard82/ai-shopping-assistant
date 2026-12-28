@@ -32,6 +32,7 @@ from app.domain.normalization.identifiers import Gtin, Mpn
 from app.domain.pricing import PriceSource
 from app.models import (
     IngestionAttempt,
+    PriceHistory,
     Product,
     ProductListing,
 )
@@ -52,6 +53,7 @@ from app.services.candidate_matching import (
     CandidateDecision,
     CandidateMatchingService,
 )
+from app.services.deal_notification import DealNotificationService
 from app.services.extraction_candidate import build_extraction_candidate
 from app.services.normalization import (
     ConcurrentNormalizationError,
@@ -827,6 +829,8 @@ class IngestionService:
         if not _is_present(price_field):
             return
 
+        previous_price = listing.price
+        previous_currency = listing.currency
         amount = price_field.value.amount
         currency = price_field.value.currency
         if listing.price == amount and listing.currency == currency:
@@ -834,8 +838,14 @@ class IngestionService:
 
         listing.price = amount
         listing.currency = currency
-        await self._record_price_observation(
+        price_history = await self._record_price_observation(
             session, listing, extraction, observation_id
+        )
+        await DealNotificationService(session).record_price_drop(
+            listing,
+            price_history,
+            previous_price=previous_price,
+            previous_currency=previous_currency,
         )
 
     async def _record_price_observation(
@@ -844,13 +854,13 @@ class IngestionService:
         listing: ProductListing,
         extraction: RetailerExtraction,
         observation_id: UUID,
-    ) -> None:
+    ) -> PriceHistory:
         availability = (
             extraction.availability.value
             if _is_present(extraction.availability)
             else listing.availability
         )
-        await PriceHistoryRepository(session).create_observation(
+        return await PriceHistoryRepository(session).create_observation(
             listing,
             price=listing.price,
             currency=listing.currency,

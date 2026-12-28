@@ -2,6 +2,7 @@ from app.repositories.agent import AgentRunRepository
 from app.repositories.agent_step import AgentRunStepRepository
 from app.repositories.attribute_evidence import AttributeEvidenceRepository
 from app.repositories.consumed_oidc_nonce import ConsumedOidcNonceRepository
+from app.repositories.deal_notification import DealNotificationRepository
 from app.repositories.external_identity import ExternalIdentityRepository
 from app.repositories.ingestion_attempt import IngestionAttemptRepository
 from app.repositories.landed_cost import LandedCostEstimateRepository
@@ -28,6 +29,7 @@ __all__ = [
     "AgentRunStepRepository",
     "AttributeEvidenceRepository",
     "ConsumedOidcNonceRepository",
+    "DealNotificationRepository",
     "ExternalIdentityRepository",
     "IngestionAttemptRepository",
     "LandedCostEstimateRepository",

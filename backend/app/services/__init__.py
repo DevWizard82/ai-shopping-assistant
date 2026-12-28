@@ -1,5 +1,6 @@
 from app.services.agent import AgentRunService
 from app.services.auth import AuthService
+from app.services.deal_notification import DealNotificationService
 from app.services.ingestion import IngestionService
 from app.services.landed_cost import LandedCostService
 from app.services.landed_cost_insight import LandedCostInsightService
@@ -20,6 +21,7 @@ from app.services.wishlist import WishlistService
 __all__ = [
     "AgentRunService",
     "AuthService",
+    "DealNotificationService",
     "IngestionService",
     "LandedCostInsightService",
     "LandedCostService",

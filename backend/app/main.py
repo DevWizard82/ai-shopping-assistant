@@ -9,20 +9,25 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.api.exception_handlers import register_exception_handlers
-from app.api.routes.agent import router as agent_router
-from app.api.routes.auth import router as auth_router
-from app.api.routes.health import router as health_router
-from app.api.routes.listings import router as listings_router
-from app.api.routes.matching import router as matching_router
-from app.api.routes.normalization import router as normalization_router
-from app.api.routes.price_history import router as price_history_router
-from app.api.routes.retailer_integration import router as retailer_integration_router
-from app.api.routes.retailers import router as retailers_router
-from app.api.routes.search_result import router as search_result_router
-from app.api.routes.shipping import router as shipping_router
-from app.api.routes.shopping import router as shopping_router
-from app.api.routes.users import router as users_router
-from app.api.routes.wishlist import router as wishlist_router
+from app.api.routes import (
+    agent,
+    auth,
+    health,
+    landed_cost,
+    listings,
+    matching,
+    notifications,
+    normalization,
+    price_history,
+    products,
+    retailer_integration,
+    retailers,
+    search_result,
+    shipping,
+    shopping,
+    users,
+    wishlist,
+)
 from app.cache.client import create_redis_client
 from app.cache.service import CacheService, NullCache, RedisCache
 from app.core.config import settings
@@ -67,21 +72,52 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
-app.include_router(agent_router, prefix="/api/v1/agent-runs", tags=["agent-runs"])
-app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
-app.include_router(health_router, prefix="/api/v1/health", tags=["health"])
-app.include_router(listings_router, prefix="/api/v1/listings", tags=["listings"])
-app.include_router(matching_router, prefix="/api/v1/matching", tags=["matching"])
-app.include_router(normalization_router, prefix="/api/v1/normalization", tags=["normalization"])
-app.include_router(price_history_router, prefix="/api/v1/price-history", tags=["price-history"])
-app.include_router(retailer_integration_router, prefix="/api/v1/retailer-integration", tags=["retailer-integration"])
-app.include_router(retailers_router, prefix="/api/v1/retailers", tags=["retailers"])
-app.include_router(search_result_router, prefix="/api/v1/search-results", tags=["search-results"])
-app.include_router(shipping_router, prefix="/api/v1/shipping", tags=["shipping"])
-app.include_router(shopping_router, prefix="/api/v1/shopping", tags=["shopping"])
-app.include_router(users_router, prefix="/api/v1/users", tags=["users"])
-app.include_router(wishlist_router, prefix="/api/v1/wishlist", tags=["wishlist"])
-
-
 register_exception_handlers(app)
+
+prefix = settings.api_v1_prefix
+
+app.include_router(health.router, prefix=prefix, tags=["Health"])
+app.include_router(auth.router, prefix=f"{prefix}/auth", tags=["Authentication"])
+app.include_router(products.router, prefix=f"{prefix}/products", tags=["Products"])
+app.include_router(
+    normalization.router,
+    prefix=f"{prefix}/products",
+    tags=["Normalization"],
+)
+app.include_router(
+    matching.router,
+    prefix=f"{prefix}/matching",
+    tags=["Matching"],
+)
+app.include_router(retailers.router, prefix=f"{prefix}/retailers", tags=["Retailers"])
+app.include_router(
+    retailer_integration.router,
+    prefix=f"{prefix}/retailers",
+    tags=["Retailer Integration"],
+)
+app.include_router(
+    landed_cost.router,
+    prefix=f"{prefix}/landed-cost",
+    tags=["Landed Cost"],
+)
+app.include_router(listings.router, prefix=f"{prefix}/listings", tags=["Listings"])
+app.include_router(users.router, prefix=f"{prefix}/users", tags=["Users"])
+app.include_router(
+    shopping.router, prefix=f"{prefix}/shopping-sessions", tags=["Shopping Sessions"]
+)
+app.include_router(wishlist.router, prefix=f"{prefix}/wishlist", tags=["Wishlist"])
+app.include_router(
+    notifications.router,
+    prefix=f"{prefix}/notifications",
+    tags=["Notifications"],
+)
+app.include_router(
+    shipping.router, prefix=f"{prefix}/shipping-profiles", tags=["Shipping Profiles"]
+)
+app.include_router(
+    price_history.router, prefix=f"{prefix}/price-history", tags=["Price History"]
+)
+app.include_router(
+    search_result.router, prefix=f"{prefix}/search-results", tags=["Search Results"]
+)
+app.include_router(agent.router, prefix=f"{prefix}/agent-runs", tags=["Agent Runs"])

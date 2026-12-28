@@ -29,6 +29,7 @@ import { Badge, Banner, Button, LoadingState } from '@/components/ui/basic';
 import { Fonts } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import { addDemoDealNotification } from '@/lib/demo-deal-notifications';
 import { formatMoney, toNumber } from '@/lib/format';
 
 const PROD_HEADPHONES_IMG = require('../../assets/images/editorial/prod-headphones.jpg');
@@ -134,7 +135,7 @@ export default function SearchRoute() {
   const theme = useTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
-  const { apiBaseUrl, isAuthenticated } = useApp();
+  const { apiBaseUrl, isAuthenticated, userId } = useApp();
 
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
@@ -143,6 +144,7 @@ export default function SearchRoute() {
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [demoMessage, setDemoMessage] = useState<string | null>(null);
 
   const loadMarket = useCallback(async () => {
     setLoading(true);
@@ -288,9 +290,16 @@ export default function SearchRoute() {
     id: string;
     saved: boolean;
   }) => {
-    if (id.startsWith('fallback-')) return;
     if (!isAuthenticated) {
       router.push('/sign-in');
+      return;
+    }
+    if (id.startsWith('fallback-')) {
+      const product = searchProducts.find((item) => item.id === id);
+      if (saved && product && userId) {
+        addDemoDealNotification(userId, product);
+        setDemoMessage(`Demo deal alert added for ${product.name}. Open the bell to see it.`);
+      }
       return;
     }
     try {
@@ -334,6 +343,9 @@ export default function SearchRoute() {
           }
           onDismiss={() => setLoadError(null)}
         />
+      ) : null}
+      {demoMessage ? (
+        <Banner message={demoMessage} onDismiss={() => setDemoMessage(null)} />
       ) : null}
       <SearchFiltersScreen
         data={{
