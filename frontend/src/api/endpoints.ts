@@ -2,6 +2,7 @@ import { apiRequest } from './client';
 import type {
   AgentRunCreate,
   AgentRunRead,
+  AgentRunStepRead,
   AgentExecutionRead,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
@@ -192,10 +193,7 @@ export const priceHistoryApi = {
       query: { skip, limit },
     }),
   create: (data: PriceHistoryCreate) =>
-    apiRequest<PriceHistoryRead>('/price-history/', {
-      method: 'POST',
-      body: data,
-    }),
+    apiRequest<PriceHistoryRead>('/price-history/', { method: 'POST', body: data }),
   remove: (historyId: string) =>
     apiRequest<void>(`/price-history/${historyId}`, { method: 'DELETE' }),
 };
@@ -285,12 +283,88 @@ export const shippingProfilesApi = {
 export const agentRunsApi = {
   bySession: (sessionId: string) =>
     apiRequest<AgentRunRead[]>(`/agent-runs/session/${sessionId}`),
+  get: (runId: string) => apiRequest<AgentRunRead>(`/agent-runs/${runId}`),
+  steps: (runId: string) =>
+    apiRequest<AgentRunStepRead[]>(`/agent-runs/${runId}/steps`),
   create: (data: AgentRunCreate) =>
     apiRequest<AgentRunRead>('/agent-runs/', { method: 'POST', body: data }),
-  execute: (runId: string) =>
+  execute: (runId: string, data: AgentExecutionRequest) =>
     apiRequest<AgentExecutionRead>(`/agent-runs/${runId}/execute`, {
       method: 'POST',
+      body: data,
     }),
   remove: (runId: string) =>
     apiRequest<void>(`/agent-runs/${runId}`, { method: 'DELETE' }),
+  events: (runId: string, onEvent: (event: TimelineEvent) => void) => {
+    // Authenticated fetch-based SSE streaming using the apiRequest wrapper's
+    // token management. The apiRequest function automatically includes the
+    // Authorization: Bearer header when currentToken is set.
+
+    // Since this is an streaming endpoint that uses readStream instead of
+    // standard JSON response, we need to handle it differently.
+    // The token will be included via the apiRequest mechanism if configured.
+
+    // For SSE, we directly use fetch but ensure the token is available.
+    // If currentToken is not set, the backend will return 401 which will
+    // be caught by the caller.
+
+    const abortController = new AbortController();
+    const response = await fetch(`/api/v1/agent-runs/${runId}/events`, {
+      headers: {
+        // The Authorization header will be added by the browser if using
+        // credentials: 'include', or we rely on the backend's auth check.
+        // Since we use the apiRequest-managed token:
+        ...(typeof currentToken !== 'undefined' && currentToken !== null
+          ? { Authorization: `Bearer ${currentToken}` }
+          : {}),
+        Accept: 'text/event-stream',
+      },
+      signal: abortController.signal,
+    });
+    if (!response.ok) throw new Error('SSE connection failed');
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let lastEventId = '';
+
+    const parseEvent = (buffer: string[]) => {
+      let eventData = '';
+      let eventName = '';
+      let eventId = '';
+      for (const line of buffer) {
+        if (line.startsWith('event: ')) {
+          eventName = line.slice(7).trim();
+        } else if (line.startsWith('id: ')) {
+          eventId = line.slice(4).trim();
+        } else if (line.startsWith('data: ')) {
+          eventData += line.slice(6).trim() + '\n';
+        } else if (line === '') {
+          if (eventName && eventData) {
+            const data = JSON.parse(eventData.trim());
+            onEvent({
+              id: eventId || Date.now().toString(36) + Math.random().toString(36),
+              eventType: eventName,
+              timestamp: new Date().toISOString(),
+              data,
+            });
+            lastEventId = eventId;
+            buffer.length = 0; // Reset buffer
+          }
+        }
+      }
+    };
+
+    // Read stream chunks
+    while (true) {
+      const {
+        done,
+        value,
+      } = await reader.read();
+      if (done) break;
+      buffer.push(decoder.decode(value));
+      parseEvent(buffer);
+    }
+
+    return () => abortController.abort();
+  },
 };

@@ -37,3 +37,20 @@ class AgentRunExecutionUpdate(ORMBaseSchema):
     completion_tokens: int | None = Field(default=None, ge=0)
     started_at: datetime | None = None
     finished_at: datetime | None = None
+
+
+class AgentRunStepRead(ORMBaseSchema):
+    id: UUID
+    run_id: UUID
+    step_index: int
+    kind: str
+    status: str
+    tool_name: str | None
+    tool_call_id: str | None
+    arguments: dict | None
+    result_summary: dict | None
+    error: dict | None
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    created_at: datetime
