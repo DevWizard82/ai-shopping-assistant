@@ -19,6 +19,11 @@ import {
 import { Fonts, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import {
+  getDemoDealNotifications,
+  markDemoDealNotificationsRead,
+  type DemoDealNotification,
+} from '@/lib/demo-deal-notifications';
 import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
 
 function discountPercent(item: DealNotificationRead): number {
@@ -31,8 +36,10 @@ function discountPercent(item: DealNotificationRead): number {
 export default function NotificationsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isAuthenticated } = useApp();
-  const [items, setItems] = useState<DealNotificationRead[]>([]);
+  const { isAuthenticated, userId } = useApp();
+  const [items, setItems] = useState<
+    (DealNotificationRead | DemoDealNotification)[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,23 +52,35 @@ export default function NotificationsScreen() {
 
     setLoading(true);
     setError(null);
+    const demoItems = userId ? getDemoDealNotifications(userId) : [];
     try {
       const result = await notificationsApi.deals();
-      setItems(result.items);
+      let backendItems = result.items;
       if (result.unread_count > 0) {
         try {
           await notificationsApi.markDealsRead();
-          setItems((current) => current.map((item) => ({ ...item, is_read: true })));
+          backendItems = backendItems.map((item) => ({ ...item, is_read: true }));
         } catch {
           // Keep the alerts visible if marking them read fails.
         }
       }
+      if (userId && demoItems.some((item) => !item.is_read)) {
+        markDemoDealNotificationsRead(userId);
+      }
+      setItems([
+        ...demoItems.map((item) => ({ ...item, is_read: true })),
+        ...backendItems,
+      ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load deal alerts.');
+      if (userId && demoItems.some((item) => !item.is_read)) {
+        markDemoDealNotificationsRead(userId);
+      }
+      setItems(demoItems.map((item) => ({ ...item, is_read: true })));
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, userId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -139,19 +158,25 @@ export default function NotificationsScreen() {
                       <Text style={[styles.date, { color: theme.inkSecondary }]}>
                         {formatShortDate(item.created_at)}
                       </Text>
-                      <Pressable
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open offer for ${item.product_name}`}
-                        onPress={() => void Linking.openURL(item.listing_url)}
-                        style={({ pressed }) => [
-                          styles.offerLink,
-                          { opacity: pressed ? 0.7 : 1 },
-                        ]}>
+                      {'is_demo' in item && item.is_demo ? (
                         <Text style={[styles.offerLinkText, { color: theme.primary }]}>
-                          View offer
+                          Local demo alert
                         </Text>
-                        <ExternalLink size={14} color={theme.primary} />
-                      </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="link"
+                          accessibilityLabel={`Open offer for ${item.product_name}`}
+                          onPress={() => void Linking.openURL(item.listing_url)}
+                          style={({ pressed }) => [
+                            styles.offerLink,
+                            { opacity: pressed ? 0.7 : 1 },
+                          ]}>
+                          <Text style={[styles.offerLinkText, { color: theme.primary }]}>
+                            View offer
+                          </Text>
+                          <ExternalLink size={14} color={theme.primary} />
+                        </Pressable>
+                      )}
                     </View>
                   </Card>
                 );

@@ -60,6 +60,7 @@ import {
 } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import { getUnreadDemoDealCount } from '@/lib/demo-deal-notifications';
 import { formatMoney, toNumber } from '@/lib/format';
 import {
   EDITORIAL_IMAGES,
@@ -125,6 +126,7 @@ export default function HomeScreen() {
     health,
     checkHealth,
     isAuthenticated,
+    userId,
     isAdmin,
     canManageCatalogue,
     user,
@@ -206,9 +208,16 @@ export default function HomeScreen() {
       const refreshUnreadCount = async () => {
         try {
           const result = await notificationsApi.unreadDealCount();
-          if (active) setUnreadDealCount(result.unread_count);
+          if (active) {
+            setUnreadDealCount(
+              result.unread_count +
+                (userId ? getUnreadDemoDealCount(userId) : 0),
+            );
+          }
         } catch {
-          if (active) setUnreadDealCount(0);
+          if (active) {
+            setUnreadDealCount(userId ? getUnreadDemoDealCount(userId) : 0);
+          }
         }
       };
 
@@ -218,7 +227,7 @@ export default function HomeScreen() {
         active = false;
         clearInterval(interval);
       };
-    }, [isAuthenticated]),
+    }, [isAuthenticated, userId]),
   );
 
   const comparedAll = useMemo<ComparedProduct[]>(() => {
