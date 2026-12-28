@@ -491,6 +491,55 @@ class WishlistItem(UUIDMixin, TimestampMixin, Base):
     product: Mapped["Product"] = relationship(back_populates="wishlist_items")
 
 
+class DealNotification(UUIDMixin, Base):
+    """A catalogue price drop delivered to an active user's inbox."""
+
+    __tablename__ = "deal_notifications"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "price_history_id",
+            name="uq_deal_notifications_user_price_history",
+        ),
+        Index(
+            "ix_deal_notifications_user_read_created",
+            "user_id",
+            "is_read",
+            "created_at",
+        ),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False
+    )
+    listing_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_listings.id", ondelete="SET NULL")
+    )
+    price_history_id: Mapped[UUID] = mapped_column(
+        ForeignKey("price_history.id", ondelete="CASCADE"), nullable=False
+    )
+
+    product_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    listing_title: Mapped[str] = mapped_column(String(500), nullable=False)
+    retailer_name: Mapped[str | None] = mapped_column(String(150))
+    listing_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    previous_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    current_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ShippingProfile(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "shipping_profiles"
 
