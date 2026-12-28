@@ -339,6 +339,23 @@ export interface AgentExecutionRead {
   limitations: string[];
 }
 
+export interface AgentRunStepRead {
+  id: string;
+  run_id: string;
+  step_index: number;
+  kind: 'llm' | 'tool' | string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | string;
+  tool_name: string | null;
+  tool_call_id: string | null;
+  arguments: Record<string, unknown> | null;
+  result_summary: Record<string, unknown> | null;
+  error: Record<string, unknown> | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  created_at: string;
+}
+
 export type ValueState =
   | 'explicit'
   | 'extracted'

@@ -83,7 +83,7 @@ frontend/
 | --- | --- | --- |
 | Home | `src/app/index.tsx` | Hero/search, featured deals, brand browsing, wishlist toggles, shopping-session entry points and demo-market seeding |
 | Explore Deals | `src/app/catalog.tsx` | Product, retailer, listing and price-history management; Deals, Offers and My Estimates segments; normalized attributes, offers, matching, retailer search/ingestion, landed-cost forms/history and the owner-only landed-cost insight panel |
-| Ask AI | `src/app/sessions.tsx` | Authenticated shopping-session selection/creation (with optional initial budget/currency) and synchronous agent run execution (`POST /agent-runs/{run_id}/execute`), rendering answers, product references, tool evidence, warnings, limitations, and run history |
+| Ask AI | `src/app/sessions.tsx` | Authenticated read-only catalogue assistant backed exclusively by real backend execution (`POST /agent-runs/`, `POST /agent-runs/{run_id}/execute`, `GET /agent-runs/session/{session_id}`, `GET /agent-runs/{run_id}/steps`, via pure helpers in `src/lib/agent-execution.ts`). Renders persisted answers, statuses, `agent_run_steps`, tool evidence, resolved `product_ids` (and their stored offers), evidence-backed HTTP(S) sources, limitations, and explicit failure/empty/auth-required states. Does not perform client-side keyword search, listing fallbacks, fabricated traces, or client-generated `search_results` writes. External live retailer search is not yet implemented. |
 | My List | `src/app/wishlist.tsx` | Saved products, add/remove |
 | Profile | `src/app/account.tsx` | Sign in/register, profile update, shipping-profile CRUD/default, API base URL and health check |
 

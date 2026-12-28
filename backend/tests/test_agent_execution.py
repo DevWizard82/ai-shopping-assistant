@@ -1590,3 +1590,93 @@ async def test_execution_cancellation_during_cleanup_does_not_mask_original(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_get_run_steps_endpoint_enforces_ownership_and_order(
+    client,
+    session_factory,
+    user_a,
+    user_b,
+):
+    from app.repositories import AgentRunStepRepository
+
+    _, owner_headers = user_a
+    _, other_headers = user_b
+
+    session_resp = await client.post(
+        "/api/v1/shopping-sessions/",
+        json={"query": "Find HP elitebook 1050 G1"},
+        headers=owner_headers,
+    )
+    assert session_resp.status_code == 201
+    session_id = session_resp.json()["id"]
+
+    run_resp = await client.post(
+        "/api/v1/agent-runs/",
+        json={
+            "session_id": session_id,
+            "agent_name": "shopai_consumer_agent",
+            "input_data": {"query": "Find HP elitebook 1050 G1"},
+        },
+        headers=owner_headers,
+    )
+    assert run_resp.status_code == 201
+    run_id = run_resp.json()["id"]
+
+    async with session_factory() as db:
+        repo = AgentRunStepRepository(db)
+        await repo.create(
+            run_id=UUID(run_id),
+            step_index=1,
+            kind="tool",
+            status="completed",
+            tool_name="search_catalogue",
+            tool_call_id="call-1",
+            arguments={"q": "HP elitebook 1050 G1", "api_key": "sk-secret"},
+            result_summary={"ok": True, "data": {"items": [], "total": 0}},
+            latency_ms=9,
+        )
+        await repo.create(
+            run_id=UUID(run_id),
+            step_index=0,
+            kind="llm",
+            status="completed",
+            arguments={"model": "gpt-4o-mini"},
+            result_summary={"tool_calls": ["search_catalogue"], "has_content": False},
+            latency_ms=250,
+            input_tokens=40,
+            output_tokens=12,
+        )
+        await db.commit()
+
+    # Unauthenticated rejected
+    anon = await client.get(f"/api/v1/agent-runs/{run_id}/steps")
+    assert anon.status_code == 401
+
+    # Foreign user gets 404 (ownership enforced)
+    foreign = await client.get(
+        f"/api/v1/agent-runs/{run_id}/steps",
+        headers=other_headers,
+    )
+    assert foreign.status_code == 404
+
+    # Missing run gets 404
+    missing = await client.get(
+        f"/api/v1/agent-runs/{uuid4()}/steps",
+        headers=owner_headers,
+    )
+    assert missing.status_code == 404
+
+    # Owner receives ordered, redacted steps
+    owner = await client.get(
+        f"/api/v1/agent-runs/{run_id}/steps",
+        headers=owner_headers,
+    )
+    assert owner.status_code == 200
+    payload = owner.json()
+    assert [step["step_index"] for step in payload] == [0, 1]
+    assert payload[0]["kind"] == "llm"
+    assert payload[1]["tool_name"] == "search_catalogue"
+    assert payload[1]["arguments"]["q"] == "HP elitebook 1050 G1"
+    assert payload[1]["arguments"]["api_key"] == "[REDACTED]"
+    assert "sk-secret" not in owner.text

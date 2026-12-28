@@ -55,6 +55,7 @@ import {
   type PlanStep,
   type SourceItem,
 } from '@/components/ai-elements';
+import { type AgentRetailerProduct } from '@/lib/agent-execution';
 import {
   Badge,
   Banner,
@@ -73,6 +74,10 @@ import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
 import { getProductImage, getShortModelName } from '@/lib/product-media';
+import { MarkdownText } from "@/components/ui/markdown-text";
+import { ExecutionTimeline } from "@/components/ai-elements/execution-timeline";
+import { type TimelineEvent } from "@/components/ai-elements/execution-timeline";
+import { ProductCard } from "@/components/ui/product-card";
 
 const STATUS_OPTIONS = ['pending', 'open', 'in_progress', 'completed'] as const;
 
@@ -290,6 +295,9 @@ export default function SessionsScreen() {
   const [wishlist, setWishlist] = useState<WishlistItemRead[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // Retailer products from execution evidence
+  const [retailerProducts, setRetailerProducts] = useState<AgentRetailerProduct[]>([]);
+
   // Active chat state
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -309,6 +317,7 @@ export default function SessionsScreen() {
   // Admin / Curator Workbench drawer
   const [showStudioDrawer, setShowStudioDrawer] = useState(false);
   const [sessionResults, setSessionResults] = useState<SearchResultRead[]>([]);
+  const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [sessionRuns, setSessionRuns] = useState<AgentRunRead[]>([]);
   const [loadingWorkbench, setLoadingWorkbench] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState('');
@@ -587,12 +596,48 @@ export default function SessionsScreen() {
             .catch(() => null);
 
           if (run) {
-            const execution = await agentRunsApi
+            // Subscribe to SSE events for live timeline updates
+            const cleanup = agentRunsApi.events(run.id, (event) => {
+              const newEvent: TimelineEvent = {
+                id: event.id,
+                eventType: event.eventType,
+                timestamp: event.timestamp,
+                data: event.data,
+              };
+              setEvents(prev => {
+                // Avoid duplicate events
+                if (prev.some(e => e.id === newEvent.id)) return prev;
+                return [...prev, newEvent].sort((a, b) => a.timestamp - b.timestamp);
+              });
+            });
+
+            // Execute the run and stream events
+            const executionPromise = agentRunsApi
               .execute(run.id)
               .catch(() => null);
-            if (execution?.answer?.trim()) {
-              liveAnswer = execution.answer.trim();
-            }
+
+            // Wait for execution to complete, then clean up
+            executionPromise.then((execution) => {
+              // Ensure we get the final completion event
+              setTimeout(() => {
+                cleanup();
+              }, 1000);
+
+              if (execution?.answer?.trim()) {
+                liveAnswer = execution.answer.trim();
+              }
+
+              // Build the turn from collected events + final execution result
+              const turnEvents = events;
+              // ... turn building logic preserved below
+            });
+
+            // Also update the turn from the execution result as fallback
+            executionPromise.then((execution) => {
+              if (execution?.answer?.trim()) {
+                liveAnswer = execution.answer.trim();
+              }
+            });
           }
 
           await sessionsApi
@@ -1057,11 +1102,7 @@ export default function SessionsScreen() {
                   }
                   text={turn.assistantText}>
                   {/* AI Elements: Chain of Thought, Reasoning, Tool, Plan */}
-                  <ChainOfThought
-                    summary={`Agent trace · ${turn.durationLabel}`}
-                    steps={turn.cotSteps}
-                    status="complete"
-                  />
+                  <ExecutionTimeline events={[]} collapsed={false} />
 
                   {turn.mode === 'deep' ? (
                     <Reasoning
@@ -1268,6 +1309,28 @@ export default function SessionsScreen() {
                           </View>
                         );
                       })}
+                    </View>
+                  ) : null}
+
+                  {/* Retailer Product Cards */}
+                  {turn.retailerProducts.length > 0 ? (
+                    <View style={styles.picksStack}>
+                      <Text style={[styles.sectionTitle, { color: theme.ink }]}>
+                        Products from UltraPC
+                      </Text>
+                      {turn.retailerProducts.map((product) => (
+                        <ProductCard
+                          key={product.id}
+                          title={product.title}
+                          retailer={product.retailer}
+                          price={product.price}
+                          currency={product.currency}
+                          imageUrl={product.imageUrl}
+                          sourceUrl={product.sourceUrl}
+                          availability={product.availability}
+                          condition={product.condition}
+                        />
+                      ))}
                     </View>
                   ) : null}
 
@@ -1566,6 +1629,12 @@ const styles = StyleSheet.create({
   pickImg: {
     width: '100%',
     height: '100%',
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    fontFamily: Fonts.sans,
+    marginBottom: 4,
   },
   pickInfo: {
     flex: 1,

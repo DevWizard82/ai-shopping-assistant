@@ -144,11 +144,11 @@ class EmailService:
             logger.info("Sent password reset OTP email via SMTP to %s", to_email)
             return "smtp"
 
-        # Never log the OTP itself.
-        logger.info(
-            "Password reset OTP email (dev log mode — set SMTP_HOST to deliver)\n"
-            "  To: %s\n  Expires: %s min",
-            to_email,
+        # Never log the OTP itself. Use WARNING so operators see skipped
+        # delivery under the backend container's default WARNING log level.
+        logger.warning(
+            "Password reset OTP email not sent: SMTP_HOST is not configured "
+            "(dev log mode; expires in %s min)",
             expires_minutes,
         )
         return "log"

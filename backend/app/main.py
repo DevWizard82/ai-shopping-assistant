@@ -9,24 +9,20 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.api.exception_handlers import register_exception_handlers
-from app.api.routes import (
-    agent,
-    auth,
-    health,
-    landed_cost,
-    listings,
-    matching,
-    normalization,
-    price_history,
-    products,
-    retailer_integration,
-    retailers,
-    search_result,
-    shipping,
-    shopping,
-    users,
-    wishlist,
-)
+from app.api.routes.agent import router as agent_router
+from app.api.routes.auth import router as auth_router
+from app.api.routes.health import router as health_router
+from app.api.routes.listings import router as listings_router
+from app.api.routes.matching import router as matching_router
+from app.api.routes.normalization import router as normalization_router
+from app.api.routes.price_history import router as price_history_router
+from app.api.routes.retailer_integration import router as retailer_integration_router
+from app.api.routes.retailers import router as retailers_router
+from app.api.routes.search_result import router as search_result_router
+from app.api.routes.shipping import router as shipping_router
+from app.api.routes.shopping import router as shopping_router
+from app.api.routes.users import router as users_router
+from app.api.routes.wishlist import router as wishlist_router
 from app.cache.client import create_redis_client
 from app.cache.service import CacheService, NullCache, RedisCache
 from app.core.config import settings
@@ -34,122 +30,58 @@ from app.db.session import engine
 
 logger = logging.getLogger(__name__)
 
-# Outer bound for the startup PING; socket timeouts (1 s by default) apply per op.
 CACHE_STARTUP_TIMEOUT_SECONDS = 2.0
 
 
-async def _close_redis(client: Redis) -> None:
-    try:
-        await client.aclose()
-    except Exception as exc:  # noqa: BLE001 - cleanup must not block engine disposal
-        logger.warning("Redis client close failed (%s)", type(exc).__name__)
+async def get_redis() -> Redis | None:
+    """Get or create the shared Redis client."""
+    return create_redis_client(settings)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    cache: CacheService = NullCache()
-    redis_client = None
-
-    try:
-        redis_client = create_redis_client(settings)
-    except (RedisError, OSError, ValueError) as exc:
-        logger.warning("Redis client creation failed (%s)", type(exc).__name__)
-
-    if redis_client is not None:
-        try:
-            await asyncio.wait_for(
-                redis_client.ping(),
-                timeout=CACHE_STARTUP_TIMEOUT_SECONDS,
-            )
-        except (RedisError, OSError, TimeoutError) as exc:
-            logger.warning("Redis unavailable (%s)", type(exc).__name__)
-            await _close_redis(redis_client)
-            redis_client = None
-        else:
-            cache = RedisCache(
-                redis_client,
-                prefix=settings.cache_key_prefix,
-                default_ttl=settings.cache_default_ttl_seconds,
-            )
-            logger.info("Redis cache enabled (prefix=%s)", settings.cache_key_prefix)
-
-    if redis_client is None:
-        logger.info("Redis cache not active; using NullCache")
-
+async def lifespan(app: FastAPI):
+    # Startup: initialize cache with Redis if available
+    redis = await get_redis()
+    if redis:
+        cache = RedisCache(client=redis)
+    else:
+        cache = NullCache()
     app.state.cache = cache
-
-    try:
-        yield
-    finally:
-        if redis_client is not None:
-            await _close_redis(redis_client)
-        await engine.dispose()
+    yield
+    # Shutdown: close cache
+    if hasattr(app.state, "cache"):
+        await app.state.cache.aclose()
 
 
 app = FastAPI(
-    title=settings.app_name,
-    version=settings.app_version,
-    description="An intelligent shopping assistant for the Moroccan market.",
+    title="AI Shopping Assistant",
+    version="0.1.0",
     lifespan=lifespan,
 )
 
-if settings.environment == "development":
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "http://localhost:8081",
-            "http://127.0.0.1:8081",
-            "http://localhost:19006",
-            "http://127.0.0.1:19006",
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routers
+app.include_router(agent_router, prefix="/api/v1/agent-runs", tags=["agent-runs"])
+app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(health_router, prefix="/api/v1/health", tags=["health"])
+app.include_router(listings_router, prefix="/api/v1/listings", tags=["listings"])
+app.include_router(matching_router, prefix="/api/v1/matching", tags=["matching"])
+app.include_router(normalization_router, prefix="/api/v1/normalization", tags=["normalization"])
+app.include_router(price_history_router, prefix="/api/v1/price-history", tags=["price-history"])
+app.include_router(retailer_integration_router, prefix="/api/v1/retailer-integration", tags=["retailer-integration"])
+app.include_router(retailers_router, prefix="/api/v1/retailers", tags=["retailers"])
+app.include_router(search_result_router, prefix="/api/v1/search-results", tags=["search-results"])
+app.include_router(shipping_router, prefix="/api/v1/shipping", tags=["shipping"])
+app.include_router(shopping_router, prefix="/api/v1/shopping", tags=["shopping"])
+app.include_router(users_router, prefix="/api/v1/users", tags=["users"])
+app.include_router(wishlist_router, prefix="/api/v1/wishlist", tags=["wishlist"])
+
 
 register_exception_handlers(app)
-
-prefix = settings.api_v1_prefix
-
-app.include_router(health.router, prefix=prefix, tags=["Health"])
-app.include_router(auth.router, prefix=f"{prefix}/auth", tags=["Authentication"])
-app.include_router(products.router, prefix=f"{prefix}/products", tags=["Products"])
-app.include_router(
-    normalization.router,
-    prefix=f"{prefix}/products",
-    tags=["Normalization"],
-)
-app.include_router(
-    matching.router,
-    prefix=f"{prefix}/matching",
-    tags=["Matching"],
-)
-app.include_router(retailers.router, prefix=f"{prefix}/retailers", tags=["Retailers"])
-app.include_router(
-    retailer_integration.router,
-    prefix=f"{prefix}/retailers",
-    tags=["Retailer Integration"],
-)
-app.include_router(
-    landed_cost.router,
-    prefix=f"{prefix}/landed-cost",
-    tags=["Landed Cost"],
-)
-app.include_router(listings.router, prefix=f"{prefix}/listings", tags=["Listings"])
-app.include_router(users.router, prefix=f"{prefix}/users", tags=["Users"])
-app.include_router(
-    shopping.router, prefix=f"{prefix}/shopping-sessions", tags=["Shopping Sessions"]
-)
-app.include_router(wishlist.router, prefix=f"{prefix}/wishlist", tags=["Wishlist"])
-app.include_router(
-    shipping.router, prefix=f"{prefix}/shipping-profiles", tags=["Shipping Profiles"]
-)
-app.include_router(
-    price_history.router, prefix=f"{prefix}/price-history", tags=["Price History"]
-)
-app.include_router(
-    search_result.router, prefix=f"{prefix}/search-results", tags=["Search Results"]
-)
-app.include_router(agent.router, prefix=f"{prefix}/agent-runs", tags=["Agent Runs"])

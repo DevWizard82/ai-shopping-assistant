@@ -460,7 +460,7 @@ async def test_otp_invalidates_other_active_challenges_on_reset(
 
 def test_otp_is_not_logged_in_log_delivery_mode(caplog, monkeypatch):
     monkeypatch.setattr(settings, "smtp_host", None)
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.WARNING)
 
     mode = asyncio.run(
         EmailService().send_password_reset_otp_email(
@@ -470,7 +470,9 @@ def test_otp_is_not_logged_in_log_delivery_mode(caplog, monkeypatch):
         )
     )
     assert mode == "log"
+    assert "SMTP_HOST is not configured" in caplog.text
     assert "654321" not in caplog.text
+    assert "otp-log@example.com" not in caplog.text
 
 
 def test_build_password_reset_otp_message_content():

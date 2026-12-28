@@ -91,9 +91,7 @@ export function AssistantMessage({
           </Text>
           {modelLabel ? <Badge label={modelLabel} /> : null}
         </View>
-        <Text style={[styles.assistantText, { color: theme.inkBody }]}>
-          {text}
-        </Text>
+        <MarkdownText text={text} style={{ color: theme.inkBody }} />
         {children ? <View style={styles.slotStack}>{children}</View> : null}
       </View>
     </View>

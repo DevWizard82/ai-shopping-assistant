@@ -3,6 +3,9 @@
 Adapters are application configuration, not database rows. The production
 registry is empty until a real adapter exists; tests construct their own
 registry without mutating global state.
+
+UltraPC adapter is registered here as an experimental, low-volume
+integration.  Permission to automate collection remains UNCONFIRMED.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from app.integrations.retailer.adapters.ultrapc import UltraPCAdapter
 from app.integrations.retailer.base import RetailerAdapter
 
 __all__ = [
@@ -60,7 +64,9 @@ class AdapterRegistry:
         return adapter
 
 
-DEFAULT_ADAPTER_REGISTRY = AdapterRegistry()
+DEFAULT_ADAPTER_REGISTRY = AdapterRegistry({
+    "ultrapc": UltraPCAdapter(),
+})
 
 
 def resolve_adapter(

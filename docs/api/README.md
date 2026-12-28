@@ -189,10 +189,11 @@ claim) and rate limits (`429`) before any LLM call.
 | POST | `/agent-runs/` | Bearer | Create a run record for an owned session | `AgentRunCreate` | `201 AgentRunRead` | 404 session, 422 |
 | GET | `/agent-runs/session/{session_id}` | Bearer | Runs of an owned session | — | `200 list[AgentRunRead]` | 404 session |
 | GET | `/agent-runs/{run_id}` | Bearer | Get one | — | `200 AgentRunRead` | 404 |
+| GET | `/agent-runs/{run_id}/steps` | Bearer | Ordered redacted persisted steps for an owned run | — | `200 list[AgentRunStepRead]` | 401, 404 |
 | POST | `/agent-runs/{run_id}/execute` | Bearer | Execute an owned pending run (synchronous) | — | `200 AgentExecutionRead` | 401, 404, 409, 429, 502, 503, 504 |
 | DELETE | `/agent-runs/{run_id}` | Bearer | Delete | — | `204` | 404 |
 
-`POST /agent-runs/{run_id}/execute` claims the run atomically (`pending -> running`), runs the bounded read-only LangGraph agent, persists `agent_run_steps`, and returns the final answer plus structured evidence. The frontend must not send identity, role, ownership, or execution status. Rate/concurrency limits are enforced server-side.
+`POST /agent-runs/{run_id}/execute` claims the run atomically (`pending -> running`), runs the bounded read-only LangGraph agent, persists redacted `agent_run_steps`, and returns the final answer plus structured evidence, `product_ids`, and `limitations`. `GET /agent-runs/{run_id}/steps` returns the owner's persisted `agent_run_steps` ordered by `step_index ASC` (returning `404` for missing or foreign runs). The frontend must not send identity, role, ownership, or execution status. Rate/concurrency limits are enforced server-side.
 
 ---
 

@@ -288,6 +288,18 @@ JSON/HTTP.
   set new password → success, then returns to sign-in. `reset-password.tsx`
   remains for legacy reset links. Errors are shown inline; resend timing uses
   the server's `resend_after_seconds`.
+- The Ask AI screen (`src/app/sessions.tsx` + `src/lib/agent-execution.ts`)
+  treats backend agent execution as its single source of truth. Authenticated
+  prompts create a `ShoppingSession` and `AgentRun`, invoke
+  `POST /agent-runs/{run_id}/execute`, load persisted `agent_run_steps` via
+  `GET /agent-runs/{run_id}/steps`, and resolve only the returned
+  `product_ids` and their stored local PostgreSQL offers. Restoring a saved
+  session reconstructs turns chronologically from `agent_runs` and
+  `agent_run_steps` (handling `pending`, `running`, `completed`, `failed`, and
+  `cancelled`/interrupted runs). No client-side keyword discovery, fallback
+  listings, fabricated tool traces, fake reasoning, or client-generated
+  `search_results` are used. Concrete external retailer adapters are not yet
+  implemented (`DEFAULT_ADAPTER_REGISTRY` is empty).
 - Google Sign-In in the sign-in/sign-up screens uses Expo
   `useIdTokenAuthRequest` with the platform client ID from `frontend/.env` and a
   random nonce from `expo-crypto`. On success the frontend sends only

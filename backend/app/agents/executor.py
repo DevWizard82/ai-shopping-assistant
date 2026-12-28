@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents import metrics
 from app.agents.context import AgentContext
+from app.agents.events import emit_event
 from app.agents.graph import GraphLimits, build_agent_graph
 from app.agents.llm import LlmClient, LlmProviderError
 from app.agents.tools.registry import ToolRegistry
@@ -115,6 +116,11 @@ class AgentExecutionService:
                 "request_id": request_id,
             },
         )
+        emit_event(
+            run_id,
+            "execution_started",
+            {"user_id": str(user_id), "request_id": request_id},
+        )
         claimed = None
         try:
             async with self.session_factory() as session:
@@ -149,6 +155,30 @@ class AgentExecutionService:
                 step_counter["index"] = index + 1
                 if fields.get("kind") == "tool":
                     metrics.record_tool_result(fields.get("status") == "completed")
+                    # Emit streaming event for tool steps
+                    emit_event(
+                        run_id,
+                        f"tool_{fields['status']}",
+                        {
+                            "step_index": index,
+                            "tool_name": fields["tool_name"],
+                            "tool_call_id": fields["tool_call_id"],
+                            "latency_ms": fields["latency_ms"],
+                            "error": fields.get("error"),
+                        },
+                    )
+                elif fields.get("kind") == "llm":
+                    emit_event(
+                        run_id,
+                        f"llm_{fields['status']}",
+                        {
+                            "step_index": index,
+                            "latency_ms": fields["latency_ms"],
+                            "input_tokens": fields.get("input_tokens"),
+                            "output_tokens": fields.get("output_tokens"),
+                            "error": fields.get("error"),
+                        },
+                    )
                 async with self.session_factory() as step_session:
                     step_service = AgentRunService(step_session, clock=self.clock)
                     await step_service.add_step(
@@ -234,6 +264,11 @@ class AgentExecutionService:
         except TimeoutError as exc:
             await self._fail_run(run_id, user_id, "Agent execution timed out.")
             duration_ms = int((time.perf_counter() - started) * 1000)
+            emit_event(
+                run_id,
+                "execution_failed",
+                {"reason": "timeout", "duration_ms": duration_ms},
+            )
             metrics.record_execution_finished("timed_out", duration_ms)
             logger.warning(
                 "agent_execution_timed_out",
@@ -243,6 +278,11 @@ class AgentExecutionService:
         except LlmProviderError as exc:
             await self._fail_run(run_id, user_id, "LLM provider request failed.")
             duration_ms = int((time.perf_counter() - started) * 1000)
+            emit_event(
+                run_id,
+                "execution_failed",
+                {"reason": "provider_error", "duration_ms": duration_ms},
+            )
             metrics.record_provider_error()
             metrics.record_execution_finished("provider_error", duration_ms)
             logger.warning(
@@ -267,6 +307,15 @@ class AgentExecutionService:
             if claimed is not None:
                 await self._fail_run(run_id, user_id, "Agent execution failed.")
             duration_ms = int((time.perf_counter() - started) * 1000)
+            emit_event(
+                run_id,
+                "execution_failed",
+                {
+                    "reason": "unexpected",
+                    "error_type": type(exc).__name__,
+                    "duration_ms": duration_ms,
+                },
+            )
             metrics.record_execution_finished("failed", duration_ms)
             logger.warning(
                 "agent_execution_failed",
@@ -284,6 +333,15 @@ class AgentExecutionService:
         ]
         duration_ms = int((time.perf_counter() - started) * 1000)
         metrics.record_execution_finished("completed", duration_ms)
+        emit_event(
+            run_id,
+            "execution_completed",
+            {
+                "duration_ms": duration_ms,
+                "tool_calls": len(evidence),
+                "answer_length": len(outcome.answer or ""),
+            },
+        )
         logger.info(
             "agent_execution_completed",
             extra={
