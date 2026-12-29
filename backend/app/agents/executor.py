@@ -36,10 +36,41 @@ _RETAILER_REFERENCE = re.compile(
 
 
 def _explicitly_requests_retailer_discovery(query: str) -> bool:
-    """Require retailer and search intent in the user's own request."""
+    """Return whether the user explicitly named a retailer/store to search."""
     return bool(
         _RETAILER_SEARCH_ACTION.search(query)
         and _RETAILER_REFERENCE.search(query)
+    )
+
+
+_PRODUCT_TYPE = re.compile(
+    r"\\b(?:graphics\\s+cards?|motherboards?|headphones?|headsets?|webcams?|"
+    r"speakers?|keyboards?|mice|mouses?|mouse|monitors?|laptops?|desktops?|"
+    r"computers?|pcs?|nvme|ssds?|hdds?|storage|ram|memory|cpus?|processors?|"
+    r"gpus?|routers?|network\\s+cards?|coolers?|pc\\s+cases?)\\b",
+    re.IGNORECASE,
+)
+_PRODUCT_SHOPPING_ACTION = re.compile(
+    r"\\b(?:find|search|look\\s+for|recommend|suggest|compare|buy|purchase|"
+    r"shop\\s+for|i\\s+need|i\\s+want|looking\\s+for|show\\s+me|"
+    r"best)\\b",
+    re.IGNORECASE,
+)
+_PRODUCT_BUDGET_CUE = re.compile(
+    r"\\b(?:under|below|less\\s+than|up\\s+to|at\\s+most|maximum|max|"
+    r"budget|price\\s+range|mad|dhs?)\\b",
+    re.IGNORECASE,
+)
+
+
+def _requests_product_discovery(query: str) -> bool:
+    """Recognize a purchase/discovery request for an UltraPC-supported product."""
+    return bool(
+        _PRODUCT_TYPE.search(query)
+        and (
+            _PRODUCT_SHOPPING_ACTION.search(query)
+            or _PRODUCT_BUDGET_CUE.search(query)
+        )
     )
 
 
@@ -246,6 +277,7 @@ class AgentExecutionService:
                 explicit_retailer_discovery=(
                     _explicitly_requests_retailer_discovery(query)
                 ),
+                product_discovery_requested=_requests_product_discovery(query),
                 clock=self.clock,
             )
 
