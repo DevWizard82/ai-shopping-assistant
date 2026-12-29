@@ -31,6 +31,7 @@ class AgentContext:
     session_factory: async_sessionmaker[AsyncSession]
     cache: CacheService = field(default_factory=NullCache)
     explicit_retailer_discovery: bool = False
+    product_discovery_requested: bool = False
     clock: Callable[[], datetime] = field(default=_utc_now)
 
     def __post_init__(self) -> None:
