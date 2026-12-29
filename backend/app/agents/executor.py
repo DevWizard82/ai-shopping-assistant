@@ -44,10 +44,21 @@ def _explicitly_requests_retailer_discovery(query: str) -> bool:
 
 
 _PRODUCT_TYPE = re.compile(
-    r"\\b(?:graphics\\s+cards?|motherboards?|headphones?|headsets?|webcams?|"
+    r"\b(?:graphics\s+cards?|motherboards?|headphones?|headsets?|webcams?|"
     r"speakers?|keyboards?|mice|mouses?|mouse|monitors?|laptops?|desktops?|"
     r"computers?|pcs?|nvme|ssds?|hdds?|storage|ram|memory|cpus?|processors?|"
-    r"gpus?|routers?|network\\s+cards?|coolers?|pc\\s+cases?)\\b",
+    r"gpus?|routers?|network\s+cards?|coolers?|pc\s+cases?)\b",
+    re.IGNORECASE,
+)
+_PRODUCT_SHOPPING_ACTION = re.compile(
+    r"\b(?:find|search|look\s+for|recommend|suggest|compare|buy|purchase|"
+    r"shop\s+for|i\s+need|i\s+want|looking\s+for|show\s+me|"
+    r"best)\b",
+    re.IGNORECASE,
+)
+_PRODUCT_BUDGET_CUE = re.compile(
+    r"\b(?:under|below|less\s+than|up\s+to|at\s+most|maximum|max|"
+    r"budget|price\s+range|mad|dhs?)\b",
     re.IGNORECASE,
 )
 _PRODUCT_SHOPPING_ACTION = re.compile(
