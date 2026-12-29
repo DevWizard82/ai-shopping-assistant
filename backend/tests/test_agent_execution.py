@@ -1369,7 +1369,9 @@ async def test_execute_endpoint_success_response_schema_and_forged_fields_ignore
     product = await create_product(
         client, name="Atlas Phone X", headers=curator_headers
     )
-    _, run_id = await _create_api_run(client, headers)
+    _, run_id = await _create_api_run(
+        client, headers, query="Search my saved catalogue for Atlas Phone X"
+    )
     llm = ScriptedLlm(
         [
             LlmResponse(
