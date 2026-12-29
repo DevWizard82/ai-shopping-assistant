@@ -1,5 +1,5 @@
-import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import {
   ArrowRight,
   Check,
@@ -9,9 +9,9 @@ import {
   ShoppingBag,
   Sparkles,
   Trash2,
-} from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+} from "lucide-react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   listingsApi,
@@ -22,7 +22,7 @@ import {
   type ProductRead,
   type RetailerRead,
   type WishlistItemRead,
-} from '@/api';
+} from "@/api";
 import {
   Badge,
   Banner,
@@ -34,17 +34,17 @@ import {
   ScreenShell,
   SectionTitle,
   useIsDesktopWeb,
-} from '@/components/ui/basic';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
-import { useApp } from '@/context/AppContext';
-import { useTheme } from '@/hooks/use-theme';
-import { formatMoney, toNumber } from '@/lib/format';
-import { getProductImage, getShortModelName } from '@/lib/product-media';
-import { storage } from '@/lib/storage';
+} from "@/components/ui/basic";
+import { Fonts, Radii, Spacing } from "@/constants/theme";
+import { useApp } from "@/context/AppContext";
+import { useTheme } from "@/hooks/use-theme";
+import { formatAvailability, formatMoney, toNumber } from "@/lib/format";
+import { getProductImage, getShortModelName } from "@/lib/product-media";
+import { storage } from "@/lib/storage";
 
-const CHECKED_ITEMS_KEY = 'aisa_list_checked_v1';
+const CHECKED_ITEMS_KEY = "aisa_list_checked_v1";
 
-type ListFilter = 'all' | 'todo' | 'bought';
+type ListFilter = "all" | "todo" | "bought";
 
 function readCheckedIds(): string[] {
   const raw = storage.getItem(CHECKED_ITEMS_KEY);
@@ -52,7 +52,7 @@ function readCheckedIds(): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === 'string')
+      ? parsed.filter((item): item is string => typeof item === "string")
       : [];
   } catch {
     return [];
@@ -69,11 +69,13 @@ export default function WishlistScreen() {
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [listings, setListings] = useState<ListingRead[]>([]);
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
-  const [checkedIds, setCheckedIds] = useState<string[]>(() => readCheckedIds());
-  const [filter, setFilter] = useState<ListFilter>('all');
+  const [checkedIds, setCheckedIds] = useState<string[]>(() =>
+    readCheckedIds(),
+  );
+  const [filter, setFilter] = useState<ListFilter>("all");
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
-    tone: 'success' | 'danger';
+    tone: "success" | "danger";
     message: string;
   } | null>(null);
 
@@ -90,6 +92,7 @@ export default function WishlistScreen() {
   const offersByProduct = useMemo(() => {
     const map = new Map<string, ListingRead[]>();
     for (const l of listings) {
+      if (!l.product_id) continue;
       const arr = map.get(l.product_id) ?? [];
       arr.push(l);
       map.set(l.product_id, arr);
@@ -128,9 +131,9 @@ export default function WishlistScreen() {
       setRetailers(rets);
     } catch (err) {
       setFeedback({
-        tone: 'danger',
+        tone: "danger",
         message:
-          err instanceof Error ? err.message : 'Could not load your list',
+          err instanceof Error ? err.message : "Could not load your list",
       });
     } finally {
       setLoading(false);
@@ -163,8 +166,8 @@ export default function WishlistScreen() {
       await loadWishlist();
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not remove item',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not remove item",
       });
     }
   };
@@ -173,12 +176,12 @@ export default function WishlistScreen() {
     setFeedback(null);
     try {
       await wishlistApi.add({ product_id: productId });
-      setFeedback({ tone: 'success', message: 'Added to your shopping list.' });
+      setFeedback({ tone: "success", message: "Added to your shopping list." });
       await loadWishlist();
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not add item',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not add item",
       });
     }
   };
@@ -197,7 +200,7 @@ export default function WishlistScreen() {
       const lowest = offersByProduct.get(item.product_id)?.[0];
       if (!lowest) continue;
       const value = toNumber(lowest.price);
-      if (value !== null && lowest.currency.toUpperCase() === 'MAD') {
+      if (value !== null && lowest.currency.toUpperCase() === "MAD") {
         total += value;
       }
     }
@@ -210,8 +213,8 @@ export default function WishlistScreen() {
   const visibleItems = useMemo(() => {
     const filtered = items.filter((item) => {
       const bought = checkedSet.has(item.id);
-      if (filter === 'todo') return !bought;
-      if (filter === 'bought') return bought;
+      if (filter === "todo") return !bought;
+      if (filter === "bought") return bought;
       return true;
     });
     // Put unchecked items first so the active shopping list stays at the top
@@ -226,16 +229,14 @@ export default function WishlistScreen() {
     return (
       <ScreenShell
         title="My List"
-        subtitle="Build your smart shopping list and track the lowest MAD total">
+        subtitle="Build your smart shopping list and track the lowest MAD total"
+      >
         <EmptyState
           icon={<Lock size={22} color={theme.primary} strokeWidth={1.7} />}
           title="Sign in to save your shopping list"
           description="Check off items as you shop, watch live Moroccan store prices, and keep your total budget in MAD."
           action={
-            <Button
-              label="Sign in"
-              onPress={() => router.push('/sign-in')}
-            />
+            <Button label="Sign in" onPress={() => router.push("/sign-in")} />
           }
         />
       </ScreenShell>
@@ -254,9 +255,10 @@ export default function WishlistScreen() {
           variant="secondary"
           size="sm"
           icon={<Sparkles size={13} color={theme.primary} strokeWidth={2} />}
-          onPress={() => router.push('/sessions')}
+          onPress={() => router.push("/sessions")}
         />
-      }>
+      }
+    >
       {feedback ? (
         <Banner
           tone={feedback.tone}
@@ -270,18 +272,20 @@ export default function WishlistScreen() {
         <Card variant="elevated" padding="md">
           <View style={styles.summaryTop}>
             <View style={styles.summaryLeft}>
-              <Text style={[styles.summaryLabel, { color: theme.inkSecondary }]}>
+              <Text
+                style={[styles.summaryLabel, { color: theme.inkSecondary }]}
+              >
                 Estimated remaining total
               </Text>
               <Text style={[styles.summaryTotal, { color: theme.ink }]}>
                 {estimatedRemainingMad > 0
-                  ? formatMoney(estimatedRemainingMad, 'MAD')
-                  : 'All set'}
+                  ? formatMoney(estimatedRemainingMad, "MAD")
+                  : "All set"}
               </Text>
             </View>
             <Badge
               label={`${todoCount} to buy · ${boughtCount} bought`}
-              tone={todoCount === 0 ? 'success' : 'accent'}
+              tone={todoCount === 0 ? "success" : "accent"}
             />
           </View>
 
@@ -289,7 +293,8 @@ export default function WishlistScreen() {
             style={[
               styles.progressTrack,
               { backgroundColor: theme.surfaceSubtle },
-            ]}>
+            ]}
+          >
             <View
               style={[
                 styles.progressFill,
@@ -305,9 +310,9 @@ export default function WishlistScreen() {
           <View style={styles.filterRow}>
             {(
               [
-                { value: 'all', label: `All (${items.length})` },
-                { value: 'todo', label: `To buy (${todoCount})` },
-                { value: 'bought', label: `Bought (${boughtCount})` },
+                { value: "all", label: `All (${items.length})` },
+                { value: "todo", label: `To buy (${todoCount})` },
+                { value: "bought", label: `Bought (${boughtCount})` },
               ] as const
             ).map((opt) => {
               const active = filter === opt.value;
@@ -322,15 +327,17 @@ export default function WishlistScreen() {
                         ? theme.ctaBg
                         : theme.surfaceSubtle,
                     },
-                  ]}>
+                  ]}
+                >
                   <Text
                     style={[
                       styles.filterPillText,
                       {
                         color: active ? theme.ctaText : theme.inkSecondary,
-                        fontWeight: active ? '600' : '500',
+                        fontWeight: active ? "600" : "500",
                       },
-                    ]}>
+                    ]}
+                  >
                     {opt.label}
                   </Text>
                 </Pressable>
@@ -355,7 +362,7 @@ export default function WishlistScreen() {
               icon={
                 <ShoppingBag size={14} color={theme.ctaText} strokeWidth={2} />
               }
-              onPress={() => router.push('/catalog')}
+              onPress={() => router.push("/catalog")}
             />
           }
         />
@@ -363,9 +370,9 @@ export default function WishlistScreen() {
         <EmptyState
           icon={<Check size={22} color={theme.emerald} strokeWidth={2} />}
           title={
-            filter === 'todo'
-              ? 'Everything on your list is checked off'
-              : 'No items marked as bought yet'
+            filter === "todo"
+              ? "Everything on your list is checked off"
+              : "No items marked as bought yet"
           }
           description="Switch the filter above to view all items on your list."
         />
@@ -376,9 +383,9 @@ export default function WishlistScreen() {
             const offers = offersByProduct.get(item.product_id) ?? [];
             const lowest = offers[0] ?? null;
             const lowestStore = lowest
-              ? retailerMap.get(lowest.retailer_id)?.name ??
+              ? (retailerMap.get(lowest.retailer_id)?.name ??
                 lowest.seller_name ??
-                'Tracked store'
+                "Tracked store")
               : null;
             const bought = checkedSet.has(item.id);
 
@@ -389,14 +396,15 @@ export default function WishlistScreen() {
                 style={[
                   isDesktop ? styles.gridCard : undefined,
                   bought && styles.boughtCard,
-                ]}>
+                ]}
+              >
                 <View style={styles.cardRow}>
                   {/* Interactive Check-off Button */}
                   <Pressable
                     onPress={() => toggleChecked(item.id)}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: bought }}
-                    accessibilityLabel={`Mark ${product?.name ?? 'item'} as ${bought ? 'not bought' : 'bought'}`}
+                    accessibilityLabel={`Mark ${product?.name ?? "item"} as ${bought ? "not bought" : "bought"}`}
                     hitSlop={8}
                     style={({ pressed }) => [
                       styles.checkbox,
@@ -409,7 +417,8 @@ export default function WishlistScreen() {
                           : theme.surfaceSubtle,
                         transform: [{ scale: pressed ? 0.92 : 1 }],
                       },
-                    ]}>
+                    ]}
+                  >
                     {bought ? (
                       <Check size={14} color="#FFFFFF" strokeWidth={2.5} />
                     ) : null}
@@ -420,9 +429,10 @@ export default function WishlistScreen() {
                     style={[
                       styles.thumbWrap,
                       { backgroundColor: theme.surfaceSubtle },
-                    ]}>
+                    ]}
+                  >
                     <Image
-                      source={getProductImage(product)}
+                      source={getProductImage(product, lowest?.image_url)}
                       style={styles.thumbImg}
                       contentFit="cover"
                       transition={180}
@@ -436,7 +446,8 @@ export default function WishlistScreen() {
                         style={[
                           styles.brandText,
                           { color: theme.inkSecondary },
-                        ]}>
+                        ]}
+                      >
                         {product.brand}
                       </Text>
                     ) : null}
@@ -446,15 +457,17 @@ export default function WishlistScreen() {
                         styles.itemTitle,
                         { color: theme.ink },
                         bought && styles.boughtText,
-                      ]}>
-                      {product ? getShortModelName(product) : 'Saved product'}
+                      ]}
+                    >
+                      {product ? getShortModelName(product) : "Saved product"}
                     </Text>
 
                     <View style={styles.priceRow}>
                       {lowest ? (
                         <PriceText
                           size="md"
-                          tone={bought ? 'muted' : 'default'}>
+                          tone={bought ? "muted" : "default"}
+                        >
                           {formatMoney(lowest.price, lowest.currency)}
                         </PriceText>
                       ) : (
@@ -466,8 +479,10 @@ export default function WishlistScreen() {
                           style={[
                             styles.storeMeta,
                             { color: theme.inkSecondary },
-                          ]}>
-                          at {lowestStore}
+                          ]}
+                        >
+                          at {lowestStore} ·{" "}
+                          {formatAvailability(lowest?.availability)}
                         </Text>
                       ) : null}
                     </View>
@@ -478,20 +493,23 @@ export default function WishlistScreen() {
                   style={[
                     styles.footerRow,
                     { borderTopColor: theme.borderLight },
-                  ]}>
+                  ]}
+                >
                   <Pressable
                     onPress={() =>
                       router.push({
-                        pathname: '/catalog',
+                        pathname: "/catalog",
                         params: { product: item.product_id },
                       })
                     }
-                    style={styles.compareLink}>
+                    style={styles.compareLink}
+                  >
                     <Text
-                      style={[styles.compareText, { color: theme.primary }]}>
+                      style={[styles.compareText, { color: theme.primary }]}
+                    >
                       {offers.length > 0
-                        ? `Compare ${offers.length} ${offers.length === 1 ? 'offer' : 'offers'} & MAD cost`
-                        : 'Check offers'}
+                        ? `Compare ${offers.length} ${offers.length === 1 ? "offer" : "offers"} & MAD cost`
+                        : "Check offers"}
                     </Text>
                     <ArrowRight
                       size={13}
@@ -499,6 +517,22 @@ export default function WishlistScreen() {
                       strokeWidth={2}
                     />
                   </Pressable>
+                  {lowest?.url ? (
+                    <Pressable
+                      onPress={() => void Linking.openURL(lowest.url)}
+                      accessibilityLabel={`Open retailer offer for ${product?.name ?? "product"}`}
+                      style={styles.compareLink}
+                    >
+                      <Text
+                        style={[
+                          styles.compareText,
+                          { color: theme.inkSecondary },
+                        ]}
+                      >
+                        Retailer
+                      </Text>
+                    </Pressable>
+                  ) : null}
 
                   <Pressable
                     onPress={() => void handleRemove(item.id)}
@@ -507,12 +541,9 @@ export default function WishlistScreen() {
                     style={[
                       styles.removeBtn,
                       { backgroundColor: theme.crimsonSoft },
-                    ]}>
-                    <Trash2
-                      size={14}
-                      color={theme.crimson}
-                      strokeWidth={1.9}
-                    />
+                    ]}
+                  >
+                    <Trash2 size={14} color={theme.crimson} strokeWidth={1.9} />
                   </Pressable>
                 </View>
               </Card>
@@ -542,11 +573,13 @@ export default function WishlistScreen() {
                       opacity: pressed ? 0.85 : 1,
                       transform: [{ scale: pressed ? 0.97 : 1 }],
                     },
-                  ]}>
+                  ]}
+                >
                   <Plus size={13} color={theme.primary} strokeWidth={2.2} />
                   <Text
                     numberOfLines={1}
-                    style={[styles.quickChipName, { color: theme.ink }]}>
+                    style={[styles.quickChipName, { color: theme.ink }]}
+                  >
                     {p.name}
                   </Text>
                   {lowest ? (
@@ -554,7 +587,8 @@ export default function WishlistScreen() {
                       style={[
                         styles.quickChipPrice,
                         { color: theme.inkSecondary },
-                      ]}>
+                      ]}
+                    >
                       {formatMoney(lowest.price, lowest.currency)}
                     </Text>
                   ) : null}
@@ -570,39 +604,39 @@ export default function WishlistScreen() {
 
 const styles = StyleSheet.create({
   summaryTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: Spacing.two,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
   summaryLeft: {
     gap: 2,
   },
   summaryLabel: {
     fontSize: 12.5,
-    fontWeight: '500',
+    fontWeight: "500",
     fontFamily: Fonts.sans,
   },
   summaryTotal: {
     fontSize: 24,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: -0.6,
     fontFamily: Fonts.sans,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
   progressTrack: {
     height: 7,
     borderRadius: Radii.pill,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   progressFill: {
-    height: '100%',
+    height: "100%",
     borderRadius: Radii.pill,
   },
   filterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   filterPill: {
@@ -615,15 +649,15 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   gridTwo: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.three,
   },
   gridCard: {
-    width: '48.5%',
+    width: "48.5%",
     minWidth: 310,
     flexGrow: 1,
-    justifyContent: 'space-between',
+    justifyContent: "space-between",
   },
   boughtCard: {
     opacity: 0.72,
@@ -632,8 +666,8 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   cardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
   },
   checkbox: {
@@ -641,18 +675,18 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 999,
     borderWidth: 1.8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   thumbWrap: {
     width: 68,
     height: 68,
     borderRadius: Radii.md,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   thumbImg: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   titleBlock: {
     flex: 1,
@@ -660,22 +694,22 @@ const styles = StyleSheet.create({
   },
   brandText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: "600",
     fontFamily: Fonts.sans,
   },
   itemTitle: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: "600",
     lineHeight: 20,
     fontFamily: Fonts.sans,
   },
   boughtText: {
-    textDecorationLine: 'line-through',
+    textDecorationLine: "line-through",
   },
   priceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "baseline",
+    flexWrap: "wrap",
     gap: 6,
     marginTop: 2,
   },
@@ -684,41 +718,41 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: Spacing.two,
     paddingTop: 10,
     borderTopWidth: 1,
   },
   compareLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
     paddingVertical: 4,
   },
   compareText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
     fontFamily: Fonts.sans,
   },
   removeBtn: {
     width: 32,
     height: 32,
     borderRadius: Radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   quickChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
-    maxWidth: '100%',
+    maxWidth: "100%",
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: Radii.pill,
@@ -727,12 +761,12 @@ const styles = StyleSheet.create({
   quickChipName: {
     flexShrink: 1,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
     fontFamily: Fonts.sans,
   },
   quickChipPrice: {
     fontSize: 12,
     fontFamily: Fonts.sans,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
 });

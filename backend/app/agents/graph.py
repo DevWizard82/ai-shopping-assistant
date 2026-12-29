@@ -252,6 +252,10 @@ def build_agent_graph(
                     name,
                     arguments if isinstance(arguments, dict) else raw_arguments,
                     context,
+                    confirmed=(
+                        name == "ultrapc_search"
+                        and context.explicit_retailer_discovery
+                    ),
                 )
                 result = (
                     raw_result

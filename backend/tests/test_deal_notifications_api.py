@@ -130,3 +130,39 @@ async def test_only_lower_prices_create_deal_notifications(
     alerts = await client.get("/api/v1/notifications/deals", headers=headers)
     assert alerts.json()["total"] == 1
     assert Decimal(alerts.json()["items"][0]["previous_price"]) == Decimal("120.00")
+
+
+async def test_mark_single_deal_notification_read_and_owner_scoped(
+    client, user_a, user_b, product, curator_headers
+):
+    _, headers_a = user_a
+    _, headers_b = user_b
+    listing = await _create_listing(client, curator_headers, product)
+    await client.patch(
+        f"/api/v1/listings/{listing['id']}",
+        json={"price": "90.00"},
+        headers=curator_headers,
+    )
+
+    alerts = await client.get("/api/v1/notifications/deals", headers=headers_a)
+    notif_id = alerts.json()["items"][0]["id"]
+
+    # User B cannot mark User A's notification as read.
+    forbidden = await client.patch(
+        f"/api/v1/notifications/deals/{notif_id}/read",
+        headers=headers_b,
+    )
+    assert forbidden.status_code == 404
+
+    # User A marks their own notification as read.
+    marked = await client.patch(
+        f"/api/v1/notifications/deals/{notif_id}/read",
+        headers=headers_a,
+    )
+    assert marked.status_code == 200
+    assert marked.json()["updated_count"] == 1
+
+    unread = await client.get(
+        "/api/v1/notifications/deals/unread-count", headers=headers_a
+    )
+    assert unread.json()["unread_count"] == 0

@@ -65,14 +65,14 @@ def test_registry_is_read_only():
 
 
 def test_custom_registries_do_not_mutate_production_state():
-    assert DEFAULT_ADAPTER_REGISTRY.adapters == {}
+    before = dict(DEFAULT_ADAPTER_REGISTRY.adapters)
     with pytest.raises(UnsupportedRetailerError):
         DEFAULT_ADAPTER_REGISTRY.resolve("fake")
 
     custom = AdapterRegistry({"fake": FakeAdapter()})
 
     assert custom.resolve("fake").slug == "fake"
-    assert DEFAULT_ADAPTER_REGISTRY.adapters == {}
+    assert dict(DEFAULT_ADAPTER_REGISTRY.adapters) == before
 
 
 def test_registry_requires_an_adapter_registry():

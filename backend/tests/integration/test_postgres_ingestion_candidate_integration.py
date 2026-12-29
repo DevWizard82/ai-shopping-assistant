@@ -177,17 +177,18 @@ async def test_unique_match_attaches_to_existing_product(db_session, session_fac
     assert await _count(session_factory, Product) == 1
 
 
-async def test_no_candidates_creates_provisional_product(db_session, session_factory):
+async def test_no_candidates_persist_only_unassociated_listing(db_session, session_factory):
     retailer_id = await _retailer(session_factory)
 
     result = await _ingest(session_factory, retailer_id, _extraction(gtin=GTIN_A))
 
     assert result.decision == "provisional"
-    assert result.product_id is not None
+    assert result.product_id is None
 
     async with session_factory() as session:
-        product = await session.get(Product, result.product_id)
-    assert product.status == "provisional"
+        listing = await session.get(ProductListing, result.listing_id)
+    assert listing.product_id is None
+    assert await _count(session_factory, Product) == 0
 
 
 async def test_multiple_matches_need_review_and_never_attach_candidate(
@@ -203,9 +204,8 @@ async def test_multiple_matches_need_review_and_never_attach_candidate(
     assert result.decision == "needs_review"
     async with session_factory() as session:
         listing = await session.scalar(select(ProductListing))
-        product = await session.get(Product, listing.product_id)
-    assert product.status == "provisional"
-    assert listing.product_id not in {first.id, second.id}
+    assert listing.product_id is None
+    assert await _count(session_factory, Product) == 2
 
 
 async def test_match_plus_possible_needs_review(db_session, session_factory):
@@ -379,7 +379,15 @@ async def test_listing_identity_race_uses_actual_owner(
     await db_session.commit()
 
     async def fake_create(
-        self, session, retailer_id, product, extraction, sku, url_key, observation_id
+        self,
+        session,
+        retailer_id,
+        product,
+        extraction,
+        sku,
+        url_key,
+        observation_id,
+        category,
     ):
         return concurrent_listing
 
@@ -414,7 +422,15 @@ async def test_listing_identity_race_with_unresolvable_owner_rolls_back(
     ghost_product_id = uuid4()
 
     async def fake_create(
-        self, session, retailer_id, product, extraction, sku, url_key, observation_id
+        self,
+        session,
+        retailer_id,
+        product,
+        extraction,
+        sku,
+        url_key,
+        observation_id,
+        category,
     ):
         return ProductListing(
             product_id=ghost_product_id,
@@ -432,7 +448,7 @@ async def test_listing_identity_race_with_unresolvable_owner_rolls_back(
     assert await _count(session_factory, ListingIngestionDecision) == 0
 
 
-async def test_all_candidates_no_match_is_provisional(db_session, session_factory):
+async def test_all_candidates_no_match_stays_unassociated(db_session, session_factory):
     retailer_id = await _retailer(session_factory)
     candidate_product = await _existing_product(
         db_session, gtin=GTIN_A, role=GtinRole.MULTIPACK
@@ -445,9 +461,8 @@ async def test_all_candidates_no_match_is_provisional(db_session, session_factor
     assert result.decision == "provisional"
     async with session_factory() as session:
         listing = await session.scalar(select(ProductListing))
-        product = await session.get(Product, listing.product_id)
-    assert listing.product_id != candidate_product.id
-    assert product.status == "provisional"
+    assert listing.product_id is None
+    assert await _count(session_factory, Product) == 1
 
 
 async def test_conflict_is_needs_review(db_session, session_factory):
@@ -461,10 +476,9 @@ async def test_conflict_is_needs_review(db_session, session_factory):
     assert result.decision == "needs_review"
     async with session_factory() as session:
         listing = await session.scalar(select(ProductListing))
-        product = await session.get(Product, listing.product_id)
         decision = await session.scalar(select(ListingIngestionDecision))
-    assert listing.product_id != candidate_product.id
-    assert product.status == "provisional"
+    assert listing.product_id is None
+    assert await _count(session_factory, Product) == 1
     assert (
         decision.signals["candidate"]["evaluations"][0]["classification"] == "conflict"
     )
@@ -482,10 +496,9 @@ async def test_insufficient_information_is_needs_review(db_session, session_fact
     assert result.decision == "needs_review"
     async with session_factory() as session:
         listing = await session.scalar(select(ProductListing))
-        product = await session.get(Product, listing.product_id)
         decision = await session.scalar(select(ListingIngestionDecision))
-    assert listing.product_id != candidate_product.id
-    assert product.status == "provisional"
+    assert listing.product_id is None
+    assert await _count(session_factory, Product) == 1
     assert (
         decision.signals["candidate"]["evaluations"][0]["classification"]
         == "insufficient"

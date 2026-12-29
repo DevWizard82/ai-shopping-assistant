@@ -248,6 +248,8 @@ class LandedCostInsightService:
         listing = await self.listings.get_by_id(target_listing_id)
         if listing is None:
             raise NotFoundError("Product listing not found")
+        if listing.product_id is None:
+            raise NotFoundError("Listing has no canonical product association")
 
         reference = _estimate_reference(estimate)
         target = _target(listing, user_id, reference)

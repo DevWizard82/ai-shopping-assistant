@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.user import UserRead
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -11,6 +13,11 @@ class LoginRequest(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
+
+
+class AuthSessionResponse(BaseModel):
+    authenticated: bool
+    user: UserRead | None = None
 
 
 class ForgotPasswordRequest(BaseModel):

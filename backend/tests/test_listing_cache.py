@@ -7,6 +7,7 @@ import pytest
 
 from app.api.dependencies import get_cache
 from app.cache.keys import (
+    LISTING_DISCOVERY_PREFIX,
     LISTING_ITEM_TTL_SECONDS,
     LISTING_LIST_PREFIX,
     LISTING_LIST_TTL_SECONDS,
@@ -268,6 +269,7 @@ async def test_create_invalidates_list_search_and_product_cache():
     assert cache.deleted_prefixes == [
         LISTING_LIST_PREFIX,
         LISTING_SEARCH_PREFIX,
+        LISTING_DISCOVERY_PREFIX,
     ]
 
 
@@ -288,6 +290,7 @@ async def test_update_invalidates_item_list_search_and_product_cache():
     assert cache.deleted_prefixes == [
         LISTING_LIST_PREFIX,
         LISTING_SEARCH_PREFIX,
+        LISTING_DISCOVERY_PREFIX,
     ]
 
 
@@ -329,6 +332,7 @@ async def test_delete_invalidates_item_list_search_and_product_cache():
     assert cache.deleted_prefixes == [
         LISTING_LIST_PREFIX,
         LISTING_SEARCH_PREFIX,
+        LISTING_DISCOVERY_PREFIX,
     ]
 
 

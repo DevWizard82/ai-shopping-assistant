@@ -8,6 +8,7 @@ canonical UUIDs and search queries are normalized and hashed.
 from __future__ import annotations
 
 import hashlib
+import json
 from uuid import UUID
 
 KEY_VERSION = "v1"
@@ -24,6 +25,7 @@ LISTING_ITEM_TTL_SECONDS = 120
 LISTING_LIST_TTL_SECONDS = 60
 LISTING_PRODUCT_TTL_SECONDS = 60
 LISTING_SEARCH_TTL_SECONDS = 60
+LISTING_DISCOVERY_TTL_SECONDS = 30
 
 # TTL (seconds) for cached retailer reads.
 RETAILER_LIST_TTL_SECONDS = 300
@@ -37,6 +39,7 @@ LISTING_ITEM_PREFIX = f"{LISTING_PREFIX}:item"
 LISTING_LIST_PREFIX = f"{LISTING_PREFIX}:list"
 LISTING_PRODUCT_PREFIX = f"{LISTING_PREFIX}:product"
 LISTING_SEARCH_PREFIX = f"{LISTING_PREFIX}:search"
+LISTING_DISCOVERY_PREFIX = f"{LISTING_PREFIX}:discovery"
 
 RETAILER_PREFIX = f"{KEY_VERSION}:retailers"
 RETAILER_ITEM_PREFIX = f"{RETAILER_PREFIX}:item"
@@ -108,6 +111,38 @@ def listing_search(query: str, *, limit: int = 20) -> str:
     )
 
 
+def listing_discovery(
+    *,
+    skip: int = 0,
+    limit: int = 20,
+    q: str | None = None,
+    category: str | None = None,
+    brand: str | None = None,
+    retailer_id: UUID | str | None = None,
+    min_price: str | None = None,
+    max_price: str | None = None,
+    in_stock: bool | None = None,
+    sort: str = "newest",
+) -> str:
+    filters = {
+        "q": normalize_search_query(q) if q and q.strip() else None,
+        "category": category.strip().casefold() if category else None,
+        "brand": brand.strip().casefold() if brand else None,
+        "retailer_id": str(retailer_id) if retailer_id else None,
+        "min_price": min_price,
+        "max_price": max_price,
+        "in_stock": in_stock,
+        "sort": sort,
+    }
+    digest = hashlib.sha256(
+        json.dumps(filters, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:SEARCH_HASH_LENGTH]
+    return (
+        f"{LISTING_DISCOVERY_PREFIX}:f={digest}:"
+        f"{_int_param('skip', skip)}:{_int_param('limit', limit, minimum=1)}"
+    )
+
+
 def retailer_item(retailer_id: UUID | str) -> str:
     return f"{RETAILER_ITEM_PREFIX}:{_canonical_id(retailer_id)}"
 
@@ -136,6 +171,8 @@ __all__ = [
     "KEY_VERSION",
     "LISTING_ITEM_PREFIX",
     "LISTING_ITEM_TTL_SECONDS",
+    "LISTING_DISCOVERY_PREFIX",
+    "LISTING_DISCOVERY_TTL_SECONDS",
     "LISTING_LIST_PREFIX",
     "LISTING_LIST_TTL_SECONDS",
     "LISTING_PREFIX",
@@ -156,6 +193,7 @@ __all__ = [
     "RETAILER_PREFIX",
     "google_auth_rate_limit",
     "listing_item",
+    "listing_discovery",
     "listing_list",
     "listing_product",
     "listing_search",

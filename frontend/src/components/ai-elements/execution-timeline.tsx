@@ -13,7 +13,7 @@ import {
   Loader2,
 } from "lucide-react-native";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Fonts, Radii, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -201,7 +201,7 @@ export function ExecutionTimeline({
                 styles.failureBox,
                 {
                   backgroundColor: theme.surfaceWarm,
-                  borderColor: theme.borderWarm,
+                  borderColor: theme.border,
                 },
               ]}
             >

@@ -21,6 +21,8 @@ class DealNotificationService:
         previous_price: Decimal,
         previous_currency: str,
     ) -> int:
+        if listing.product_id is None:
+            return 0
         if (
             listing.currency.upper() != previous_currency.upper()
             or listing.price >= previous_price
@@ -73,6 +75,17 @@ class DealNotificationService:
         try:
             updated_count = await self.repository.mark_all_read(
                 user_id, datetime.now(UTC)
+            )
+            await self.session.commit()
+            return updated_count
+        except Exception:
+            await self.session.rollback()
+            raise
+
+    async def mark_one_read(self, notification_id: UUID, user_id: UUID) -> int:
+        try:
+            updated_count = await self.repository.mark_one_read(
+                notification_id, user_id, datetime.now(UTC)
             )
             await self.session.commit()
             return updated_count

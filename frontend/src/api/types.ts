@@ -15,7 +15,12 @@ export interface GoogleAuthRequest {
 
 export interface TokenResponse {
   access_token: string;
-  token_type: 'bearer';
+  token_type: "bearer";
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: UserRead | null;
 }
 
 export interface ForgotPasswordRequest {
@@ -25,7 +30,7 @@ export interface ForgotPasswordRequest {
 export interface ForgotPasswordResponse {
   message: string;
   expires_in_minutes: number;
-  delivery: 'smtp' | 'log';
+  delivery: "smtp" | "log";
   dev_reset_url: string | null;
 }
 
@@ -63,7 +68,7 @@ export interface PasswordResetOtpCompleteRequest {
   new_password: string;
 }
 
-export type UserRole = 'user' | 'curator' | 'admin';
+export type UserRole = "user" | "curator" | "admin";
 
 export interface UserCreate {
   email: string;
@@ -146,6 +151,7 @@ export interface ListingCreate {
   external_id?: string | null;
   title: string;
   url: string;
+  image_url?: string | null;
   price: string;
   currency?: string;
   seller_name?: string | null;
@@ -165,11 +171,14 @@ export interface ListingUpdate {
 
 export interface ListingRead {
   id: string;
-  product_id: string;
+  product_id: string | null;
   retailer_id: string;
   external_id: string | null;
   title: string;
+  brand?: string | null;
+  category?: string | null;
   url: string;
+  image_url?: string | null;
   price: string;
   currency: string;
   seller_name: string | null;
@@ -178,6 +187,45 @@ export interface ListingRead {
   last_checked_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface DiscoveryListingRead {
+  id: string;
+  product_id: string | null;
+  retailer_id: string;
+  title: string;
+  product_name: string | null;
+  brand: string | null;
+  category: string | null;
+  url: string;
+  image_url: string | null;
+  price: string;
+  currency: string;
+  availability: string;
+  condition: string;
+  retailer_name: string;
+  last_checked_at: string | null;
+  created_at: string;
+}
+
+export interface DiscoveryListingPageRead {
+  items: DiscoveryListingRead[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+export interface DiscoveryListingQuery {
+  skip?: number;
+  limit?: number;
+  q?: string;
+  category?: string;
+  brand?: string;
+  retailer_id?: string;
+  min_price?: string;
+  max_price?: string;
+  in_stock?: boolean;
+  sort?: "newest" | "price_asc" | "price_desc";
 }
 
 export interface PriceHistoryCreate {
@@ -374,8 +422,8 @@ export interface AgentRunStepRead {
   id: string;
   run_id: string;
   step_index: number;
-  kind: 'llm' | 'tool' | string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | string;
+  kind: "llm" | "tool" | string;
+  status: "pending" | "running" | "completed" | "failed" | string;
   tool_name: string | null;
   tool_call_id: string | null;
   arguments: Record<string, unknown> | null;
@@ -388,76 +436,76 @@ export interface AgentRunStepRead {
 }
 
 export type ValueState =
-  | 'explicit'
-  | 'extracted'
-  | 'manual'
-  | 'missing'
-  | 'unknown'
-  | 'ambiguous'
-  | 'conflicting';
+  | "explicit"
+  | "extracted"
+  | "manual"
+  | "missing"
+  | "unknown"
+  | "ambiguous"
+  | "conflicting";
 
 export interface TextScalarRead {
-  kind: 'text';
+  kind: "text";
   original: string;
   display: string;
   match_key: string;
 }
 
 export interface QuantityScalarRead {
-  kind: 'quantity';
+  kind: "quantity";
   unit: string;
   amount: string;
   original_unit?: string | null;
 }
 
 export interface MeasureScalarRead {
-  kind: 'attribute_measure';
+  kind: "attribute_measure";
   unit: string;
   amount: string;
   original_unit?: string | null;
 }
 
 export interface BooleanScalarRead {
-  kind: 'boolean';
+  kind: "boolean";
   value: boolean;
 }
 
 export interface CategoricalScalarRead {
-  kind: 'categorical';
+  kind: "categorical";
   vocabulary: string;
   canonical: string;
   original: string;
 }
 
 export interface ResolutionScalarRead {
-  kind: 'display_resolution';
+  kind: "display_resolution";
   short_side_px: number;
   long_side_px: number;
   original: string;
 }
 
 export interface GtinScalarRead {
-  kind: 'gtin';
+  kind: "gtin";
   value: string;
   original: string;
 }
 
 export interface MpnScalarRead {
-  kind: 'mpn';
+  kind: "mpn";
   value: string;
   manufacturer_scope: string | null;
   original: string;
 }
 
 export interface VersionScalarRead {
-  kind: 'version';
+  kind: "version";
   major: number;
   minor: number | null;
   patch: number | null;
 }
 
 export interface OperatingSystemScalarRead {
-  kind: 'operating_system';
+  kind: "operating_system";
   family: string;
   version: VersionScalarRead | null;
   original: string;
@@ -485,7 +533,7 @@ export interface NormalizedAttributeRead {
 }
 
 export interface ProductIdentifierRead {
-  scheme: 'gtin' | 'mpn';
+  scheme: "gtin" | "mpn";
   value: string;
   role: string | null;
   manufacturer_scope: string | null;
@@ -521,6 +569,7 @@ export interface ProductOfferRead {
   retailer: OfferRetailerRead;
   title: string;
   url: string;
+  image_url?: string | null;
   price: string;
   currency: string;
   availability: string;
@@ -541,34 +590,34 @@ export interface ProductMatchRequest {
 }
 
 export type MatchOutcome =
-  | 'match'
-  | 'possible_match'
-  | 'no_match'
-  | 'insufficient_information'
-  | 'conflict';
+  | "match"
+  | "possible_match"
+  | "no_match"
+  | "insufficient_information"
+  | "conflict";
 
 export type OverallRelation =
-  | 'same_product'
-  | 'same_family_different_variant'
-  | 'different_family'
-  | 'uncertain'
-  | 'conflict';
+  | "same_product"
+  | "same_family_different_variant"
+  | "different_family"
+  | "uncertain"
+  | "conflict";
 
 export type SignalKind =
-  | 'category'
-  | 'gtin'
-  | 'mpn'
-  | 'brand'
-  | 'model_name'
-  | 'model_number'
-  | 'variant_attribute'
-  | 'descriptive_attribute'
-  | 'completeness'
-  | 'configuration';
+  | "category"
+  | "gtin"
+  | "mpn"
+  | "brand"
+  | "model_name"
+  | "model_number"
+  | "variant_attribute"
+  | "descriptive_attribute"
+  | "completeness"
+  | "configuration";
 
-export type SignalDirection = 'supports' | 'opposes' | 'neutral';
+export type SignalDirection = "supports" | "opposes" | "neutral";
 
-export type SignalStrength = 'decisive' | 'strong' | 'weak';
+export type SignalStrength = "decisive" | "strong" | "weak";
 
 export interface MatchSignalRead {
   kind: SignalKind;
@@ -642,7 +691,7 @@ export interface RetailerIngestRequest {
   category: string;
 }
 
-export type IngestionItemStatus = 'succeeded' | 'in_progress' | 'failed';
+export type IngestionItemStatus = "succeeded" | "in_progress" | "failed";
 
 export interface IngestionItemRead {
   url: string;
@@ -669,13 +718,13 @@ export interface RetailerIngestResponse {
   summary: IngestionSummaryRead;
 }
 
-export type ImportRegime = 'personal' | 'commercial';
+export type ImportRegime = "personal" | "commercial";
 export type LogisticsCostStatus =
-  | 'known'
-  | 'estimated'
-  | 'unknown'
-  | 'exempt'
-  | 'not_applicable';
+  | "known"
+  | "estimated"
+  | "unknown"
+  | "exempt"
+  | "not_applicable";
 
 export interface ShipmentContextCreate {
   origin_country: string;
@@ -766,7 +815,7 @@ export interface FxErrorRead {
   reason: string;
 }
 
-export type LandedCostStatus = 'complete' | 'partial' | 'unavailable';
+export type LandedCostStatus = "complete" | "partial" | "unavailable";
 
 export interface LandedCostEstimateRead {
   id: string;
@@ -842,7 +891,7 @@ export interface InsightWarningRead {
 }
 
 export interface LandedCostInsightRead {
-  status: 'available' | 'unavailable';
+  status: "available" | "unavailable";
   absence_reason: string | null;
   target_offer_key: string;
   listing_id: string;

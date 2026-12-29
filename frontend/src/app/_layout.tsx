@@ -7,6 +7,7 @@ import {
 } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import AppTabs from '@/components/app-tabs';
@@ -66,13 +67,14 @@ function OnboardingGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
     storageReady,
+    isBootstrapping,
     hasSeenOnboarding,
     isAuthenticated,
     biometricRestorePending,
   } = useApp();
 
   useEffect(() => {
-    if (!storageReady) return;
+    if (!storageReady || isBootstrapping) return;
     const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
 
     if (biometricRestorePending && pathname !== '/sign-in') {
@@ -85,12 +87,21 @@ function OnboardingGate({ children }: { children: React.ReactNode }) {
     }
   }, [
     storageReady,
+    isBootstrapping,
     hasSeenOnboarding,
     isAuthenticated,
     biometricRestorePending,
     pathname,
     router,
   ]);
+
+  if (!storageReady || isBootstrapping) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="large" color={Colors.light.primary} />
+      </View>
+    );
+  }
 
   return <>{children}</>;
 }

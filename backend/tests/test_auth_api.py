@@ -227,3 +227,48 @@ async def test_register_rejects_invalid_payloads(
 
     assert response.status_code == 422
     assert response.json()["detail"]
+
+
+async def test_session_status_reflects_cookie_lifecycle(
+    client: AsyncClient,
+    user_a,
+):
+    user, _ = user_a
+
+    # Missing token/cookie returns unauthenticated 200 (no noisy 401 on bootstrap).
+    anon = await client.get("/api/v1/auth/session")
+    assert anon.status_code == 200
+    assert anon.json() == {"authenticated": False, "user": None}
+
+    # Login with X-Auth-Cookie sets HttpOnly cookie.
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": user["email"], "password": TEST_PASSWORD},
+        headers={"X-Auth-Cookie": "1"},
+    )
+    assert login.status_code == 200
+    assert "aisa_access_token" in login.cookies
+
+    # Session check with cookie restores authenticated user.
+    authed = await client.get("/api/v1/auth/session")
+    assert authed.status_code == 200
+    body = authed.json()
+    assert body["authenticated"] is True
+    assert body["user"]["id"] == user["id"]
+    assert body["user"]["email"] == user["email"]
+
+    # Logout clears cookie and subsequent session check is unauthenticated.
+    logout = await client.post("/api/v1/auth/logout")
+    assert logout.status_code == 200
+    after_logout = await client.get("/api/v1/auth/session")
+    assert after_logout.status_code == 200
+    assert after_logout.json() == {"authenticated": False, "user": None}
+
+
+async def test_session_status_rejects_invalid_cookie_without_error(
+    client: AsyncClient,
+):
+    client.cookies.set("aisa_access_token", "invalid.jwt.token")
+    res = await client.get("/api/v1/auth/session")
+    assert res.status_code == 200
+    assert res.json() == {"authenticated": False, "user": None}

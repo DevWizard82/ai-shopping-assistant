@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from app.agents.events import emit_event
 from app.agents.graph import GraphLimits, build_agent_graph
 from app.agents.llm import LlmClient, LlmProviderError
 from app.agents.tools.registry import ToolRegistry
+from app.cache.service import CacheService, NullCache
 from app.core.exceptions import BusinessRuleError, ConflictError, NotFoundError
 from app.core.roles import UserRole
 from app.schemas.agent import AgentRunExecutionUpdate
@@ -24,6 +26,21 @@ from app.schemas.agent_execution import AgentEvidenceRead, AgentExecutionRead
 from app.services import AgentRunService, ShoppingSessionService
 
 logger = logging.getLogger(__name__)
+
+_RETAILER_SEARCH_ACTION = re.compile(
+    r"\b(?:search|find|look\s+for|look\s+up|check|browse)\b", re.IGNORECASE
+)
+_RETAILER_REFERENCE = re.compile(
+    r"\b(?:ultra\s*pc|retailers?|stores?|shops?)\b", re.IGNORECASE
+)
+
+
+def _explicitly_requests_retailer_discovery(query: str) -> bool:
+    """Require retailer and search intent in the user's own request."""
+    return bool(
+        _RETAILER_SEARCH_ACTION.search(query)
+        and _RETAILER_REFERENCE.search(query)
+    )
 
 
 class AgentExecutionTimeoutError(Exception):
@@ -50,6 +67,7 @@ class AgentExecutionService:
         max_concurrent_runs: int | None = None,
         rate_limit_requests: int | None = None,
         rate_limit_window_seconds: int | None = None,
+        cache: CacheService | None = None,
         clock: Callable[[], datetime] | None = None,
     ):
         self.session_factory = session_factory
@@ -59,6 +77,7 @@ class AgentExecutionService:
         self.max_concurrent_runs = max_concurrent_runs
         self.rate_limit_requests = rate_limit_requests
         self.rate_limit_window_seconds = rate_limit_window_seconds
+        self.cache = cache or NullCache()
         self.limits = GraphLimits(
             max_steps=max_steps,
             total_timeout_seconds=total_timeout_seconds,
@@ -139,15 +158,6 @@ class AgentExecutionService:
                 await self._fail_run(run_id, user_id, "Agent run has no session.")
                 raise AgentExecutionFailedError("Agent run has no session")
 
-            context = AgentContext(
-                user_id=user_id,
-                role=role,
-                session_id=session_id,
-                run_id=run_id,
-                request_id=request_id,
-                session_factory=self.session_factory,
-                clock=self.clock,
-            )
             step_counter = {"index": 0}
 
             async def record_step(**fields) -> None:
@@ -224,6 +234,20 @@ class AgentExecutionService:
             if not isinstance(query, str) or not query.strip():
                 raise ValueError("agent run query is empty")
             query = query.strip()[: self.max_input_chars]
+
+            context = AgentContext(
+                user_id=user_id,
+                role=role,
+                session_id=session_id,
+                run_id=run_id,
+                request_id=request_id,
+                session_factory=self.session_factory,
+                cache=self.cache,
+                explicit_retailer_discovery=(
+                    _explicitly_requests_retailer_discovery(query)
+                ),
+                clock=self.clock,
+            )
 
             run_graph = build_agent_graph(
                 llm=self.llm,

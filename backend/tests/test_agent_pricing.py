@@ -782,6 +782,7 @@ def test_agent_registry_preserves_catalogue_and_adds_pricing_tools():
         "get_landed_cost_estimate",
         "get_landed_cost_insight",
         "get_shipping_profile",
+        "ultrapc_search",
     }
     assert all(not spec.policy.mutating for spec in specs)
     contracts = registry.contracts_for(UserRole.USER)

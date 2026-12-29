@@ -460,17 +460,13 @@ async def test_adapter_search_limit_validation(adapter):
 
 @pytest.mark.asyncio
 async def test_adapter_search_invalid_query(adapter):
-    """Test that adapter.search handles invalid query (empty)."""
-    criteria = SearchCriteria(
-        query=NormalizedText(""),
-        category=None,
-        brand=None,
-    )
-
-    hits = await adapter.search(criteria, limit=10)
-
-    assert len(hits) == 0
-    print("PASS: adapter.search correctly handles empty query")
+    """Test that SearchCriteria rejects empty queries."""
+    with pytest.raises(ValueError, match="query must not be empty"):
+        SearchCriteria(
+            query=NormalizedText(""),
+            category=None,
+            brand=None,
+        )
 
 
 def test_adapter_slug(adapter):

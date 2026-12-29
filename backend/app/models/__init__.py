@@ -298,9 +298,9 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
         ),
     )
 
-    product_id: Mapped[UUID] = mapped_column(
+    product_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     retailer_id: Mapped[UUID] = mapped_column(
@@ -312,7 +312,10 @@ class ProductListing(UUIDMixin, TimestampMixin, Base):
     external_id: Mapped[str | None] = mapped_column(String(255))
     url_key: Mapped[str | None] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(String(500), nullable=False)
+    brand: Mapped[str | None] = mapped_column(String(150))
+    category: Mapped[str | None] = mapped_column(String(150))
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(2048))
 
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="MAD", nullable=False)

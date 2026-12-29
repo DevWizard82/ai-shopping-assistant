@@ -218,6 +218,9 @@ class ToolRegistry:
                 f"Tool execution failed ({type(exc).__name__}).",
             )
 
+        if isinstance(data, ToolResult):
+            return data
+
         try:
             return ToolResult.success(name, data)
         except (TypeError, ValueError):

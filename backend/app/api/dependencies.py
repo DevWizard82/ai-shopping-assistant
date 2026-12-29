@@ -16,20 +16,27 @@ from app.models import User
 from app.repositories import UserRepository
 from app.services.google_auth import GoogleTokenVerifier
 
+AUTH_COOKIE_NAME = "aisa_access_token"
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme),
     ],
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
-    if credentials is None or not credentials.credentials:
+    raw_token = (
+        credentials.credentials
+        if credentials and credentials.credentials
+        else request.cookies.get(AUTH_COOKIE_NAME)
+    )
+    if not raw_token:
         raise UnauthorizedError("Not authenticated")
 
-    user_id = decode_access_token(credentials.credentials)
+    user_id = decode_access_token(raw_token)
     user = await UserRepository(session).get_by_id(user_id)
 
     if user is None or not user.is_active:

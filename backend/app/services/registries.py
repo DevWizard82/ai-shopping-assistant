@@ -5,6 +5,10 @@ from types import MappingProxyType
 from app.domain.matching.policy import MatchPolicy
 from app.domain.normalization.attribute_values import AttributeKey
 from app.domain.normalization.attributes import AttributeRegistry
+from app.domain.normalization.hardware import (
+    COMPUTER_HARDWARE_REGISTRY,
+    HARDWARE_CATEGORIES,
+)
 from app.domain.normalization.smartphone import SMARTPHONE_REGISTRY
 
 __all__ = [
@@ -20,16 +24,24 @@ class UnsupportedCategoryError(LookupError):
     """Raised when no registry is configured for a product category."""
 
 
-CATEGORY_REGISTRIES = MappingProxyType({"electronics.smartphone": SMARTPHONE_REGISTRY})
+_HARDWARE_MATCH_POLICY = MatchPolicy(
+    brand_keys=(AttributeKey("brand"),),
+    model_name_keys=(AttributeKey("model"),),
+    model_number_keys=(AttributeKey("model_number"),),
+)
+
+CATEGORY_REGISTRIES = MappingProxyType(
+    {
+        "electronics.smartphone": SMARTPHONE_REGISTRY,
+        **{cat: COMPUTER_HARDWARE_REGISTRY for cat in HARDWARE_CATEGORIES},
+    }
+)
 
 # Server-side matching policy per category. Clients never supply it.
 CATEGORY_MATCH_POLICIES = MappingProxyType(
     {
-        "electronics.smartphone": MatchPolicy(
-            brand_keys=(AttributeKey("brand"),),
-            model_name_keys=(AttributeKey("model"),),
-            model_number_keys=(AttributeKey("model_number"),),
-        )
+        "electronics.smartphone": _HARDWARE_MATCH_POLICY,
+        **{cat: _HARDWARE_MATCH_POLICY for cat in HARDWARE_CATEGORIES},
     }
 )
 

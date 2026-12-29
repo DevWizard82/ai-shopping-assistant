@@ -1,5 +1,5 @@
-import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import {
   Bot,
   Calculator,
@@ -11,8 +11,8 @@ import {
   Sparkles,
   Trash2,
   Wrench,
-} from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+} from "lucide-react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -20,7 +20,7 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
+} from "react-native";
 
 import {
   agentRunsApi,
@@ -37,7 +37,7 @@ import {
   type SearchResultRead,
   type ShoppingSessionRead,
   type WishlistItemRead,
-} from '@/api';
+} from "@/api";
 import {
   AssistantMessage,
   ChainOfThought,
@@ -54,8 +54,8 @@ import {
   type ChainOfThoughtStep,
   type PlanStep,
   type SourceItem,
-} from '@/components/ai-elements';
-import { type AgentRetailerProduct } from '@/lib/agent-execution';
+} from "@/components/ai-elements";
+import { type AgentRetailerProduct } from "@/lib/agent-execution";
 import {
   Badge,
   Banner,
@@ -67,78 +67,79 @@ import {
   PriceText,
   ScreenShell,
   SectionTitle,
-} from '@/components/ui/basic';
-import { LandedCostForm } from '@/components/ui/landed-cost-form';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
-import { useApp } from '@/context/AppContext';
-import { useTheme } from '@/hooks/use-theme';
-import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
-import { getProductImage, getShortModelName } from '@/lib/product-media';
+} from "@/components/ui/basic";
+import { LandedCostForm } from "@/components/ui/landed-cost-form";
+import { Fonts, Radii, Spacing } from "@/constants/theme";
+import { useApp } from "@/context/AppContext";
+import { useTheme } from "@/hooks/use-theme";
+import { formatMoney, formatShortDate, toNumber } from "@/lib/format";
+import { getProductImage, getShortModelName } from "@/lib/product-media";
 import { MarkdownText } from "@/components/ui/markdown-text";
 import { ExecutionTimeline } from "@/components/ai-elements/execution-timeline";
 import { type TimelineEvent } from "@/components/ai-elements/execution-timeline";
 import { ProductCard } from "@/components/ui/product-card";
 
-const STATUS_OPTIONS = ['pending', 'open', 'in_progress', 'completed'] as const;
+const STATUS_OPTIONS = ["pending", "open", "in_progress", "completed"] as const;
 
 const SUGGESTED_PROMPTS = [
   {
-    label: 'Best ANC headphones under 3,500 MAD',
-    query: 'Best wireless noise-cancelling headphones under 3500 MAD',
-    min: '',
-    max: '3500',
+    label: "Best ANC headphones under 3,500 MAD",
+    query: "Best wireless noise-cancelling headphones under 3500 MAD",
+    min: "",
+    max: "3500",
   },
   {
-    label: 'Quiet ergonomic mouse under 1,200 MAD',
-    query: 'Quiet ergonomic Bluetooth mouse under 1200 MAD',
-    min: '',
-    max: '1200',
+    label: "Quiet ergonomic mouse under 1,200 MAD",
+    query: "Quiet ergonomic Bluetooth mouse under 1200 MAD",
+    min: "",
+    max: "1200",
   },
   {
-    label: '27-inch 4K USB-C monitor under 5,500 MAD',
-    query: '27-inch 4K IPS monitor with USB-C power delivery under 5500 MAD',
-    min: '',
-    max: '5500',
+    label: "27-inch 4K USB-C monitor under 5,500 MAD",
+    query: "27-inch 4K IPS monitor with USB-C power delivery under 5500 MAD",
+    min: "",
+    max: "5500",
   },
   {
-    label: 'Compare best local deals in Morocco',
-    query: 'Compare the best tech deals currently tracked across Moroccan stores',
-    min: '',
-    max: '',
+    label: "Compare best local deals in Morocco",
+    query:
+      "Compare the best tech deals currently tracked across Moroccan stores",
+    min: "",
+    max: "",
   },
 ] as const;
 
 const STOP_WORDS = new Set([
-  'the',
-  'for',
-  'and',
-  'with',
-  'under',
-  'over',
-  'best',
-  'find',
-  'show',
-  'compare',
-  'from',
-  'mad',
-  'morocco',
-  'moroccan',
-  'stores',
-  'deals',
-  'buy',
-  'want',
-  'need',
-  'looking',
-  'price',
-  'cheapest',
-  'good',
-  'currently',
-  'tracked',
-  'across',
+  "the",
+  "for",
+  "and",
+  "with",
+  "under",
+  "over",
+  "best",
+  "find",
+  "show",
+  "compare",
+  "from",
+  "mad",
+  "morocco",
+  "moroccan",
+  "stores",
+  "deals",
+  "buy",
+  "want",
+  "need",
+  "looking",
+  "price",
+  "cheapest",
+  "good",
+  "currently",
+  "tracked",
+  "across",
 ]);
 
 interface RankedOffer {
-  listing: ListingRead;
+  listing: ListingRead & { product_id: string };
   product: ProductRead | null;
   retailer: RetailerRead | null;
   score: number;
@@ -165,17 +166,16 @@ interface ChatTurn {
   };
   planSteps: PlanStep[];
   picks: RankedOffer[];
+  retailerProducts: AgentRetailerProduct[];
   sources: SourceItem[];
-  confirmationState: 'pending' | 'approved' | 'denied';
+  confirmationState: "pending" | "approved" | "denied";
   sessionId?: string;
 }
 
 function extractMaxBudgetFromText(text: string): number | null {
-  const match = text.match(
-    /(?:under|below|max|<=|less than)\s*(\d[\d\s,.]*)/i,
-  );
+  const match = text.match(/(?:under|below|max|<=|less than)\s*(\d[\d\s,.]*)/i);
   if (!match) return null;
-  const cleaned = match[1].replace(/[\s,]/g, '');
+  const cleaned = match[1].replace(/[\s,]/g, "");
   const num = Number(cleaned);
   return Number.isFinite(num) && num > 0 ? num : null;
 }
@@ -190,18 +190,21 @@ function rankOffersForPrompt(
 ): RankedOffer[] {
   const tokens = prompt
     .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)
     .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
 
   // Deduplicate by product+retailer+price so identical seeded copies don't crowd the picks
   const seen = new Set<string>();
-  const uniqueListings = listings.filter((l) => {
-    const key = `${l.product_id}:${l.retailer_id}:${l.price}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const uniqueListings = listings.filter(
+    (l): l is ListingRead & { product_id: string } => {
+      if (!l.product_id) return false;
+      const key = `${l.product_id}:${l.retailer_id}:${l.price}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    },
+  );
 
   const scored = uniqueListings.map((listing) => {
     const product = productMap.get(listing.product_id) ?? null;
@@ -216,7 +219,7 @@ function rankOffersForPrompt(
       retailer?.name,
     ]
       .filter(Boolean)
-      .join(' ')
+      .join(" ")
       .toLowerCase();
 
     let hits = 0;
@@ -230,16 +233,21 @@ function rankOffersForPrompt(
     const withinBudget = aboveMin && belowMax;
 
     const textScore =
-      tokens.length === 0 ? 0.85 : Math.min(1, hits / Math.max(1, Math.min(tokens.length, 3)));
+      tokens.length === 0
+        ? 0.85
+        : Math.min(1, hits / Math.max(1, Math.min(tokens.length, 3)));
     const budgetBoost = withinBudget ? 0.15 : -0.1;
-    const stockBoost = listing.availability === 'in_stock' ? 0.05 : 0;
-    const score = Math.max(0.2, Math.min(0.99, textScore + budgetBoost + stockBoost));
+    const stockBoost = listing.availability === "in_stock" ? 0.05 : 0;
+    const score = Math.max(
+      0.2,
+      Math.min(0.99, textScore + budgetBoost + stockBoost),
+    );
 
     const reason = withinBudget
       ? budgetMax
-        ? `Fits your ${budgetMax.toLocaleString('en-US')} MAD cap`
-        : 'Lowest tracked price in Morocco'
-      : `Slightly above your ${budgetMax?.toLocaleString('en-US')} MAD target`;
+        ? `Fits your ${budgetMax.toLocaleString("en-US")} MAD cap`
+        : "Lowest tracked price in Morocco"
+      : `Slightly above your ${budgetMax?.toLocaleString("en-US")} MAD target`;
 
     return {
       listing,
@@ -296,16 +304,18 @@ export default function SessionsScreen() {
   const [loading, setLoading] = useState(false);
 
   // Retailer products from execution evidence
-  const [retailerProducts, setRetailerProducts] = useState<AgentRetailerProduct[]>([]);
+  const [retailerProducts, setRetailerProducts] = useState<
+    AgentRetailerProduct[]
+  >([]);
 
   // Active chat state
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [prompt, setPrompt] = useState('');
-  const [budgetMin, setBudgetMin] = useState('');
-  const [budgetMax, setBudgetMax] = useState('');
-  const [currency, setCurrency] = useState('MAD');
-  const [mode, setMode] = useState<AssistantMode>('deep');
+  const [prompt, setPrompt] = useState("");
+  const [budgetMin, setBudgetMin] = useState("");
+  const [budgetMax, setBudgetMax] = useState("");
+  const [currency, setCurrency] = useState("MAD");
+  const [mode, setMode] = useState<AssistantMode>("deep");
   const [sending, setSending] = useState(false);
 
   // Inline Landed Cost Estimator inside chat
@@ -320,15 +330,15 @@ export default function SessionsScreen() {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [sessionRuns, setSessionRuns] = useState<AgentRunRead[]>([]);
   const [loadingWorkbench, setLoadingWorkbench] = useState(false);
-  const [selectedListingId, setSelectedListingId] = useState('');
-  const [resultRank, setResultRank] = useState('1');
-  const [resultScore, setResultScore] = useState('0.92');
-  const [resultNotes, setResultNotes] = useState('');
-  const [agentName, setAgentName] = useState('shopping_concierge_agent');
+  const [selectedListingId, setSelectedListingId] = useState("");
+  const [resultRank, setResultRank] = useState("1");
+  const [resultScore, setResultScore] = useState("0.92");
+  const [resultNotes, setResultNotes] = useState("");
+  const [agentName, setAgentName] = useState("shopping_concierge_agent");
   const [studioBusy, setStudioBusy] = useState(false);
 
   const [feedback, setFeedback] = useState<{
-    tone: 'success' | 'danger' | 'warning';
+    tone: "success" | "danger" | "warning";
     message: string;
   } | null>(null);
 
@@ -356,8 +366,12 @@ export default function SessionsScreen() {
         productsApi.list(0, 100).catch(() => []),
         retailersApi.list(0, 50, false).catch(() => []),
         listingsApi.list(0, 100).catch(() => []),
-        isAuthenticated ? sessionsApi.list(0, 50).catch(() => []) : Promise.resolve([]),
-        isAuthenticated ? wishlistApi.list().catch(() => []) : Promise.resolve([]),
+        isAuthenticated
+          ? sessionsApi.list(0, 50).catch(() => [])
+          : Promise.resolve([]),
+        isAuthenticated
+          ? wishlistApi.list().catch(() => [])
+          : Promise.resolve([]),
       ]);
       setProducts(prods);
       setRetailers(rets);
@@ -395,11 +409,13 @@ export default function SessionsScreen() {
             if (!listing) return null;
             return {
               listing,
-              product: productMap.get(listing.product_id) ?? null,
+              product: listing.product_id
+                ? (productMap.get(listing.product_id) ?? null)
+                : null,
               retailer: retailerMap.get(listing.retailer_id) ?? null,
               score: r.relevance_score ?? 0.9,
               withinBudget: true,
-              reason: r.notes || 'Saved match for this shopping brief',
+              reason: r.notes || "Saved match for this shopping brief",
             };
           })
           .filter((x): x is RankedOffer => x !== null);
@@ -419,14 +435,14 @@ export default function SessionsScreen() {
         const top = fallbackPicks[0];
         const sources: SourceItem[] = fallbackPicks.map((p) => ({
           id: p.listing.id,
-          label: p.retailer?.name ?? p.listing.seller_name ?? 'Tracked store',
+          label: p.retailer?.name ?? p.listing.seller_name ?? "Tracked store",
           url: p.listing.url,
           priceLabel: formatMoney(p.listing.price, p.listing.currency),
         }));
 
         const budgetLabel =
           session.budget_min || session.budget_max
-            ? `${session.budget_min ?? '0'}–${session.budget_max ?? 'open'} ${session.currency}`
+            ? `${session.budget_min ?? "0"}–${session.budget_max ?? "open"} ${session.currency}`
             : null;
 
         const restoredTurn: ChatTurn = {
@@ -435,51 +451,70 @@ export default function SessionsScreen() {
           userText: session.query,
           budgetLabel,
           timestamp: formatShortDate(session.created_at),
-          mode: 'deep',
+          mode: "deep",
           assistantText: top
-            ? `Here are the top matches for "${session.query}". Best current price is ${formatMoney(top.listing.price, top.listing.currency)} at ${top.retailer?.name ?? top.listing.seller_name ?? 'a verified store'}. You can add any pick to My List or run a full MAD customs & shipping estimate right below.`
+            ? `Here are the top matches for "${session.query}". Best current price is ${formatMoney(top.listing.price, top.listing.currency)} at ${top.retailer?.name ?? top.listing.seller_name ?? "a verified store"}. You can add any pick to My List or run a full MAD customs & shipping estimate right below.`
             : `Your shopping request "${session.query}" is saved. Once matching retail offers are tracked, they will appear right here.`,
-          reasoningSummary: `Restored saved session (${fallbackPicks.length} ${fallbackPicks.length === 1 ? 'match' : 'matches'})`,
+          reasoningSummary: `Restored saved session (${fallbackPicks.length} ${fallbackPicks.length === 1 ? "match" : "matches"})`,
           reasoningDetails: `Loaded persisted shopping session created ${formatShortDate(session.created_at)} with ${resList.length} saved ranked results and ${runList.length} agent execution logs.`,
-          durationLabel: session.status.replace('_', ' '),
+          durationLabel: session.status.replace("_", " "),
           cotSteps: [
             {
-              id: 's1',
-              label: 'Loaded shopping request & budget',
+              id: "s1",
+              label: "Loaded shopping request & budget",
               detail: budgetLabel ?? `Default currency: ${session.currency}`,
-              status: 'complete',
+              status: "complete",
             },
             {
-              id: 's2',
-              label: 'Retrieved tracked offers & store prices',
+              id: "s2",
+              label: "Retrieved tracked offers & store prices",
               detail: `${fallbackPicks.length} candidate offers ranked in ${session.currency}`,
-              status: 'complete',
+              status: "complete",
             },
             {
-              id: 's3',
-              label: 'Landed-cost MAD calculator ready',
-              detail: 'Tap Estimate MAD cost on any offer to compute FX, customs & shipping',
-              status: 'complete',
+              id: "s3",
+              label: "Landed-cost MAD calculator ready",
+              detail:
+                "Tap Estimate MAD cost on any offer to compute FX, customs & shipping",
+              status: "complete",
             },
           ],
           toolCall: {
-            name: 'shopping_sessions.restore',
-            label: 'Restored session & ranked offers',
+            name: "shopping_sessions.restore",
+            label: "Restored session & ranked offers",
             inputSummary: `session_id=${session.id.slice(0, 8)}…`,
             outputSummary: `${fallbackPicks.length} offers · ${runList.length} agent runs`,
           },
           planSteps: [
-            { id: 'p1', label: 'Parse budget & preferences', status: 'complete' },
-            { id: 'p2', label: 'Compare Moroccan & imported offers', status: 'complete' },
-            { id: 'p3', label: 'Estimate MAD customs & shipping', status: 'pending', detail: 'Optional per offer' },
-            { id: 'p4', label: 'Save final picks to My List', status: 'pending' },
+            {
+              id: "p1",
+              label: "Parse budget & preferences",
+              status: "complete",
+            },
+            {
+              id: "p2",
+              label: "Compare Moroccan & imported offers",
+              status: "complete",
+            },
+            {
+              id: "p3",
+              label: "Estimate MAD customs & shipping",
+              status: "pending",
+              detail: "Optional per offer",
+            },
+            {
+              id: "p4",
+              label: "Save final picks to My List",
+              status: "pending",
+            },
           ],
           picks: fallbackPicks,
+          retailerProducts: [],
           sources,
           confirmationState:
             top && wishlistByProduct.has(top.listing.product_id)
-              ? 'approved'
-              : 'pending',
+              ? "approved"
+              : "pending",
         };
 
         setTurns([restoredTurn]);
@@ -501,25 +536,23 @@ export default function SessionsScreen() {
     const minStr = (override?.min ?? budgetMin).trim();
     const maxStr = (override?.max ?? budgetMax).trim();
     const inferredMax = !maxStr ? extractMaxBudgetFromText(rawQuery) : null;
-    const resolvedMax = maxStr
-      ? toNumber(maxStr)
-      : inferredMax;
+    const resolvedMax = maxStr ? toNumber(maxStr) : inferredMax;
     const resolvedMin = minStr ? toNumber(minStr) : null;
-    const activeCurrency = (currency.trim() || 'MAD').toUpperCase();
+    const activeCurrency = (currency.trim() || "MAD").toUpperCase();
     const budgetLabel =
       resolvedMin !== null || resolvedMax !== null
-        ? `${resolvedMin !== null ? resolvedMin.toLocaleString('en-US') : '0'}–${resolvedMax !== null ? resolvedMax.toLocaleString('en-US') : '∞'} ${activeCurrency}`
+        ? `${resolvedMin !== null ? resolvedMin.toLocaleString("en-US") : "0"}–${resolvedMax !== null ? resolvedMax.toLocaleString("en-US") : "∞"} ${activeCurrency}`
         : null;
 
     setSending(true);
     setFeedback(null);
-    setPrompt('');
+    setPrompt("");
     const started = Date.now();
 
     try {
       // 1. Live search against backend listings (with full catalogue fallback)
       const searchTerms = rawQuery
-        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .replace(/[^a-zA-Z0-9\s]/g, " ")
         .split(/\s+/)
         .filter((w) => w.length >= 3 && !STOP_WORDS.has(w.toLowerCase()));
       const primaryKeyword = searchTerms[0] ?? rawQuery.slice(0, 24);
@@ -555,7 +588,7 @@ export default function SessionsScreen() {
             budget_min: resolvedMin !== null ? String(resolvedMin) : null,
             budget_max: resolvedMax !== null ? String(resolvedMax) : null,
             currency: activeCurrency,
-            preferences: { mode, source: 'ai_elements_chat' },
+            preferences: { mode, source: "ai_elements_chat" },
           });
           persistedSessionId = created.id;
           setActiveSessionId(created.id);
@@ -584,9 +617,9 @@ export default function SessionsScreen() {
             .create({
               session_id: persistedSessionId,
               agent_name:
-                mode === 'deep'
-                  ? 'shopai_deep_mad_agent'
-                  : 'shopai_quick_compare',
+                mode === "deep"
+                  ? "shopai_deep_mad_agent"
+                  : "shopai_quick_compare",
               input_data: {
                 query: rawQuery,
                 budget_max: resolvedMax,
@@ -604,52 +637,41 @@ export default function SessionsScreen() {
                 timestamp: event.timestamp,
                 data: event.data,
               };
-              setEvents(prev => {
+              setEvents((prev) => {
                 // Avoid duplicate events
-                if (prev.some(e => e.id === newEvent.id)) return prev;
-                return [...prev, newEvent].sort((a, b) => a.timestamp - b.timestamp);
+                if (prev.some((e) => e.id === newEvent.id)) return prev;
+                return [...prev, newEvent].sort(
+                  (a, b) => a.timestamp - b.timestamp,
+                );
               });
             });
 
-            // Execute the run and stream events
-            const executionPromise = agentRunsApi
+            // Execute the run and wait for completion while SSE streams live events
+            const execution = await agentRunsApi
               .execute(run.id)
               .catch(() => null);
 
-            // Wait for execution to complete, then clean up
-            executionPromise.then((execution) => {
-              // Ensure we get the final completion event
-              setTimeout(() => {
-                cleanup();
-              }, 1000);
+            setTimeout(() => {
+              cleanup();
+            }, 500);
 
-              if (execution?.answer?.trim()) {
-                liveAnswer = execution.answer.trim();
-              }
-
-              // Build the turn from collected events + final execution result
-              const turnEvents = events;
-              // ... turn building logic preserved below
-            });
-
-            // Also update the turn from the execution result as fallback
-            executionPromise.then((execution) => {
-              if (execution?.answer?.trim()) {
-                liveAnswer = execution.answer.trim();
-              }
-            });
+            if (execution?.answer?.trim()) {
+              liveAnswer = execution.answer.trim();
+            }
           }
 
           await sessionsApi
-            .updateStatus(persistedSessionId, 'completed')
+            .updateStatus(persistedSessionId, "completed")
             .catch(() => undefined);
         }
       }
 
-      const elapsedSec = Math.max(0.2, (Date.now() - started) / 1000).toFixed(1);
+      const elapsedSec = Math.max(0.2, (Date.now() - started) / 1000).toFixed(
+        1,
+      );
       const top = picks[0];
       const second = picks[1];
-      let savingsNote = '';
+      let savingsNote = "";
       if (top && second) {
         const p1 = toNumber(top.listing.price);
         const p2 = toNumber(second.listing.price);
@@ -661,12 +683,12 @@ export default function SessionsScreen() {
       const assistantText =
         liveAnswer ??
         (top
-          ? `I compared ${combinedListings.length} tracked offers for "${rawQuery}". The standout pick is ${top.product?.name ?? top.listing.title} at ${formatMoney(top.listing.price, top.listing.currency)} from ${top.retailer?.name ?? top.listing.seller_name ?? 'a tracked store'}${savingsNote}. Tap "Estimate MAD cost" on any card to include shipping, FX, and Moroccan customs.`
+          ? `I compared ${combinedListings.length} tracked offers for "${rawQuery}". The standout pick is ${top.product?.name ?? top.listing.title} at ${formatMoney(top.listing.price, top.listing.currency)} from ${top.retailer?.name ?? top.listing.seller_name ?? "a tracked store"}${savingsNote}. Tap "Estimate MAD cost" on any card to include shipping, FX, and Moroccan customs.`
           : `I searched the tracked catalogue for "${rawQuery}" and didn't find a direct store listing yet. Try a broader product keyword or check Explore Deals for newly added items.`);
 
       const sources: SourceItem[] = picks.map((p) => ({
         id: p.listing.id,
-        label: p.retailer?.name ?? p.listing.seller_name ?? 'Tracked store',
+        label: p.retailer?.name ?? p.listing.seller_name ?? "Tracked store",
         url: p.listing.url,
         priceLabel: formatMoney(p.listing.price, p.listing.currency),
       }));
@@ -676,72 +698,77 @@ export default function SessionsScreen() {
         sessionId: persistedSessionId ?? undefined,
         userText: rawQuery,
         budgetLabel,
-        timestamp: 'Just now',
+        timestamp: "Just now",
         mode,
         assistantText,
-        reasoningSummary: `Thought for ${elapsedSec}s · Ranked ${picks.length} best ${picks.length === 1 ? 'pick' : 'picks'}`,
+        reasoningSummary: `Thought for ${elapsedSec}s · Ranked ${picks.length} best ${picks.length === 1 ? "pick" : "picks"}`,
         reasoningDetails:
-          mode === 'deep'
-            ? `Extracted keywords (${searchTerms.slice(0, 4).join(', ') || 'all deals'}) and ${budgetLabel ? `target budget ${budgetLabel}` : 'open MAD budget'}. Queried live listings, deduplicated competing retailers, prioritized in-stock offers within budget, and prepared the Moroccan landed-cost estimator for each result.`
+          mode === "deep"
+            ? `Extracted keywords (${searchTerms.slice(0, 4).join(", ") || "all deals"}) and ${budgetLabel ? `target budget ${budgetLabel}` : "open MAD budget"}. Queried live listings, deduplicated competing retailers, prioritized in-stock offers within budget, and prepared the Moroccan landed-cost estimator for each result.`
             : `Matched "${primaryKeyword}" against live tracked listings and sorted by lowest available price in ${activeCurrency}.`,
         durationLabel: `${elapsedSec}s`,
         cotSteps: [
           {
-            id: 'c1',
-            label: 'Understood shopping request',
+            id: "c1",
+            label: "Understood shopping request",
             detail: budgetLabel
               ? `Target budget: ${budgetLabel}`
               : `Searching across all price ranges (${activeCurrency})`,
-            status: 'complete',
+            status: "complete",
           },
           {
-            id: 'c2',
-            label: 'Queried live Moroccan & imported listings',
+            id: "c2",
+            label: "Queried live Moroccan & imported listings",
             detail: `Scanned ${combinedListings.length} listings across ${retailers.length} tracked retailers`,
-            status: 'complete',
+            status: "complete",
             badge: `${picks.length} matched`,
           },
           {
-            id: 'c3',
+            id: "c3",
             label: isAuthenticated
-              ? 'Saved brief & ranked matches to your history'
-              : 'Prepared live comparison (guest preview)',
+              ? "Saved brief & ranked matches to your history"
+              : "Prepared live comparison (guest preview)",
             detail: isAuthenticated
-              ? 'Synced to PostgreSQL / FastAPI session history'
-              : 'Sign in anytime to save chats, list items, and MAD estimates',
-            status: 'complete',
+              ? "Synced to PostgreSQL / FastAPI session history"
+              : "Sign in anytime to save chats, list items, and MAD estimates",
+            status: "complete",
           },
         ],
         toolCall: {
-          name: 'listings.search + sessions.persist',
-          label: 'Catalogue search & offer ranking',
-          inputSummary: `q="${primaryKeyword}"${resolvedMax ? ` · max=${resolvedMax} ${activeCurrency}` : ''}`,
-          outputSummary: `${picks.length} top picks · lowest ${top ? formatMoney(top.listing.price, top.listing.currency) : 'n/a'}`,
+          name: "listings.search + sessions.persist",
+          label: "Catalogue search & offer ranking",
+          inputSummary: `q="${primaryKeyword}"${resolvedMax ? ` · max=${resolvedMax} ${activeCurrency}` : ""}`,
+          outputSummary: `${picks.length} top picks · lowest ${top ? formatMoney(top.listing.price, top.listing.currency) : "n/a"}`,
         },
         planSteps: [
-          { id: 'p1', label: 'Analyze request & MAD budget', status: 'complete' },
-          { id: 'p2', label: 'Compare live store offers', status: 'complete' },
           {
-            id: 'p3',
-            label: 'Calculate landed cost in MAD (customs + FX)',
-            status: 'pending',
-            detail: 'Tap Estimate MAD cost on any pick below',
+            id: "p1",
+            label: "Analyze request & MAD budget",
+            status: "complete",
+          },
+          { id: "p2", label: "Compare live store offers", status: "complete" },
+          {
+            id: "p3",
+            label: "Calculate landed cost in MAD (customs + FX)",
+            status: "pending",
+            detail: "Tap Estimate MAD cost on any pick below",
           },
           {
-            id: 'p4',
-            label: 'Add winner to My List',
+            id: "p4",
+            label: "Add winner to My List",
             status:
               top && wishlistByProduct.has(top.listing.product_id)
-                ? 'complete'
-                : 'pending',
+                ? "complete"
+                : "pending",
           },
         ],
         picks,
+        retailerProducts: [],
         sources,
         confirmationState:
           top && wishlistByProduct.has(top.listing.product_id)
-            ? 'approved'
-            : 'pending',
+            ? "approved"
+            : "pending",
       };
 
       setTurns((prev) => [...prev, nextTurn]);
@@ -750,30 +777,27 @@ export default function SessionsScreen() {
       }
     } catch (err) {
       setFeedback({
-        tone: 'danger',
+        tone: "danger",
         message:
           err instanceof Error
             ? err.message
-            : 'Could not complete your shopping request.',
+            : "Could not complete your shopping request.",
       });
     } finally {
       setSending(false);
     }
   };
 
-  const handleAddPickToList = async (
-    productId: string,
-    turnId?: string,
-  ) => {
+  const handleAddPickToList = async (productId: string, turnId?: string) => {
     if (!isAuthenticated) {
       setFeedback({
-        tone: 'warning',
-        message: 'Sign in on Profile to save items to My List.',
+        tone: "warning",
+        message: "Sign in on Profile to save items to My List.",
       });
       return;
     }
     if (wishlistByProduct.has(productId)) {
-      setFeedback({ tone: 'success', message: 'Already on My List.' });
+      setFeedback({ tone: "success", message: "Already on My List." });
       return;
     }
     setSavingWishlistId(productId);
@@ -787,20 +811,20 @@ export default function SessionsScreen() {
             t.id === turnId
               ? {
                   ...t,
-                  confirmationState: 'approved',
+                  confirmationState: "approved",
                   planSteps: t.planSteps.map((s) =>
-                    s.id === 'p4' ? { ...s, status: 'complete' } : s,
+                    s.id === "p4" ? { ...s, status: "complete" } : s,
                   ),
                 }
               : t,
           ),
         );
       }
-      setFeedback({ tone: 'success', message: 'Added to My List.' });
+      setFeedback({ tone: "success", message: "Added to My List." });
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not save to list',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not save to list",
       });
     } finally {
       setSavingWishlistId(null);
@@ -823,12 +847,12 @@ export default function SessionsScreen() {
       if (activeSessionId === sessionId) {
         handleStartNewChat();
       }
-      setFeedback({ tone: 'success', message: 'Conversation removed.' });
+      setFeedback({ tone: "success", message: "Conversation removed." });
     } catch (err) {
       setFeedback({
-        tone: 'danger',
+        tone: "danger",
         message:
-          err instanceof Error ? err.message : 'Could not delete conversation',
+          err instanceof Error ? err.message : "Could not delete conversation",
       });
     }
   };
@@ -850,13 +874,13 @@ export default function SessionsScreen() {
         prev.map((s) => (s.id === sessionId ? updated : s)),
       );
       setFeedback({
-        tone: 'success',
+        tone: "success",
         message: `Session status updated to ${nextStatus}.`,
       });
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not update status',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not update status",
       });
     } finally {
       setStudioBusy(false);
@@ -868,7 +892,7 @@ export default function SessionsScreen() {
     const rankNum = Number.parseInt(resultRank, 10);
     const scoreNum = resultScore.trim() ? Number.parseFloat(resultScore) : null;
     if (!Number.isFinite(rankNum) || rankNum < 1) {
-      setFeedback({ tone: 'danger', message: 'Rank must be >= 1.' });
+      setFeedback({ tone: "danger", message: "Rank must be >= 1." });
       return;
     }
     const listing = listings.find((l) => l.id === selectedListingId);
@@ -883,14 +907,14 @@ export default function SessionsScreen() {
         captured_price: listing?.price ?? null,
         captured_currency: listing?.currency ?? null,
       });
-      setResultNotes('');
+      setResultNotes("");
       setResultRank(String(rankNum + 1));
       if (activeSession) await loadSessionThread(activeSession);
-      setFeedback({ tone: 'success', message: 'Ranked offer attached.' });
+      setFeedback({ tone: "success", message: "Ranked offer attached." });
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not attach offer',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not attach offer",
       });
     } finally {
       setStudioBusy(false);
@@ -904,14 +928,14 @@ export default function SessionsScreen() {
       await agentRunsApi.create({
         session_id: activeSessionId,
         agent_name: agentName.trim(),
-        input_data: { source: 'admin_studio' },
+        input_data: { source: "admin_studio" },
       });
       if (activeSession) await loadSessionThread(activeSession);
-      setFeedback({ tone: 'success', message: 'Agent run logged.' });
+      setFeedback({ tone: "success", message: "Agent run logged." });
     } catch (err) {
       setFeedback({
-        tone: 'danger',
-        message: err instanceof Error ? err.message : 'Could not log run',
+        tone: "danger",
+        message: err instanceof Error ? err.message : "Could not log run",
       });
     } finally {
       setStudioBusy(false);
@@ -943,8 +967,8 @@ export default function SessionsScreen() {
           ) : null}
           {canManageCatalogue && activeSession ? (
             <Button
-              label={showStudioDrawer ? 'Hide Studio' : 'Studio'}
-              variant={showStudioDrawer ? 'primary' : 'ghost'}
+              label={showStudioDrawer ? "Hide Studio" : "Studio"}
+              variant={showStudioDrawer ? "primary" : "ghost"}
               size="sm"
               icon={
                 <Wrench
@@ -957,7 +981,8 @@ export default function SessionsScreen() {
             />
           ) : null}
         </View>
-      }>
+      }
+    >
       {feedback ? (
         <Banner
           tone={feedback.tone}
@@ -971,18 +996,18 @@ export default function SessionsScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.threadStrip}>
+          contentContainerStyle={styles.threadStrip}
+        >
           <Pressable
             onPress={handleStartNewChat}
             style={[
               styles.threadChip,
               {
-                backgroundColor: !activeSessionId
-                  ? theme.ctaBg
-                  : theme.surface,
+                backgroundColor: !activeSessionId ? theme.ctaBg : theme.surface,
                 borderColor: !activeSessionId ? theme.ctaBg : theme.border,
               },
-            ]}>
+            ]}
+          >
             <MessageSquarePlus
               size={13}
               color={!activeSessionId ? theme.ctaText : theme.primary}
@@ -992,7 +1017,8 @@ export default function SessionsScreen() {
               style={[
                 styles.threadChipText,
                 { color: !activeSessionId ? theme.ctaText : theme.ink },
-              ]}>
+              ]}
+            >
               New chat
             </Text>
           </Pressable>
@@ -1009,13 +1035,15 @@ export default function SessionsScreen() {
                     backgroundColor: active ? theme.ctaBg : theme.surface,
                     borderColor: active ? theme.ctaBg : theme.border,
                   },
-                ]}>
+                ]}
+              >
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.threadChipText,
                     { color: active ? theme.ctaText : theme.inkBody },
-                  ]}>
+                  ]}
+                >
                   {s.query}
                 </Text>
               </Pressable>
@@ -1032,14 +1060,14 @@ export default function SessionsScreen() {
               style={[
                 styles.heroBadgeIcon,
                 { backgroundColor: theme.surfaceSubtle },
-              ]}>
+              ]}
+            >
               <Sparkles size={22} color={theme.primary} strokeWidth={1.9} />
             </View>
             <Text style={[styles.emptyHeroTitle, { color: theme.ink }]}>
               What are we shopping for today?
             </Text>
-            <Text
-              style={[styles.emptyHeroSub, { color: theme.inkSecondary }]}>
+            <Text style={[styles.emptyHeroSub, { color: theme.inkSecondary }]}>
               Ask naturally with your MAD budget. ShopAI searches tracked
               Moroccan retailers, shows its reasoning & sources, and lets you
               calculate full customs + FX landed costs inline.
@@ -1070,7 +1098,8 @@ export default function SessionsScreen() {
                   backgroundColor: theme.surfaceSubtle,
                   borderColor: theme.borderLight,
                 },
-              ]}>
+              ]}
+            >
               <Text style={[styles.guestText, { color: theme.inkSecondary }]}>
                 Browsing as guest — you can chat right away, or sign in to save
                 conversations, list items, and MAD estimates.
@@ -1079,7 +1108,7 @@ export default function SessionsScreen() {
                 label="Sign in"
                 size="sm"
                 variant="secondary"
-                onPress={() => router.push('/sign-in')}
+                onPress={() => router.push("/sign-in")}
               />
             </View>
           ) : null}
@@ -1098,13 +1127,14 @@ export default function SessionsScreen() {
 
                 <AssistantMessage
                   modelLabel={
-                    turn.mode === 'deep' ? 'Deep MAD Research' : 'Quick Compare'
+                    turn.mode === "deep" ? "Deep MAD Research" : "Quick Compare"
                   }
-                  text={turn.assistantText}>
+                  text={turn.assistantText}
+                >
                   {/* AI Elements: Chain of Thought, Reasoning, Tool, Plan */}
                   <ExecutionTimeline events={[]} collapsed={false} />
 
-                  {turn.mode === 'deep' ? (
+                  {turn.mode === "deep" ? (
                     <Reasoning
                       summary={turn.reasoningSummary}
                       durationLabel={turn.durationLabel}
@@ -1133,7 +1163,7 @@ export default function SessionsScreen() {
                         const storeName =
                           pick.retailer?.name ??
                           pick.listing.seller_name ??
-                          'Tracked store';
+                          "Tracked store";
                         return (
                           <View
                             key={pick.listing.id}
@@ -1142,17 +1172,17 @@ export default function SessionsScreen() {
                               {
                                 backgroundColor: theme.surfaceSubtle,
                                 borderColor:
-                                  idx === 0
-                                    ? theme.primary
-                                    : theme.borderLight,
+                                  idx === 0 ? theme.primary : theme.borderLight,
                               },
-                            ]}>
+                            ]}
+                          >
                             <View style={styles.pickTop}>
                               <View
                                 style={[
                                   styles.pickThumb,
                                   { backgroundColor: theme.surface },
-                                ]}>
+                                ]}
+                              >
                                 <Image
                                   source={getProductImage(pick.product)}
                                   style={styles.pickImg}
@@ -1174,7 +1204,8 @@ export default function SessionsScreen() {
                                   style={[
                                     styles.pickTitle,
                                     { color: theme.ink },
-                                  ]}>
+                                  ]}
+                                >
                                   {pick.product
                                     ? getShortModelName(pick.product)
                                     : pick.listing.title}
@@ -1183,7 +1214,8 @@ export default function SessionsScreen() {
                                   style={[
                                     styles.pickReason,
                                     { color: theme.inkSecondary },
-                                  ]}>
+                                  ]}
+                                >
                                   {pick.reason}
                                 </Text>
                                 <PriceText size="md">
@@ -1197,9 +1229,9 @@ export default function SessionsScreen() {
 
                             <View style={styles.pickActions}>
                               <Button
-                                label={saved ? 'On My List' : 'Add to My List'}
+                                label={saved ? "On My List" : "Add to My List"}
                                 size="sm"
-                                variant={saved ? 'secondary' : 'primary'}
+                                variant={saved ? "secondary" : "primary"}
                                 loading={
                                   savingWishlistId === pick.listing.product_id
                                 }
@@ -1230,8 +1262,8 @@ export default function SessionsScreen() {
                                 <Button
                                   label={
                                     estimating
-                                      ? 'Hide estimator'
-                                      : 'Estimate MAD cost'
+                                      ? "Hide estimator"
+                                      : "Estimate MAD cost"
                                   }
                                   size="sm"
                                   variant="secondary"
@@ -1277,7 +1309,8 @@ export default function SessionsScreen() {
                                     backgroundColor: theme.surface,
                                     borderColor: theme.border,
                                   },
-                                ]}>
+                                ]}
+                              >
                                 <LandedCostForm
                                   key={pick.listing.id}
                                   listing={pick.listing}
@@ -1288,8 +1321,8 @@ export default function SessionsScreen() {
                                           ? {
                                               ...t,
                                               planSteps: t.planSteps.map((s) =>
-                                                s.id === 'p3'
-                                                  ? { ...s, status: 'complete' }
+                                                s.id === "p3"
+                                                  ? { ...s, status: "complete" }
                                                   : s,
                                               ),
                                             }
@@ -1297,9 +1330,9 @@ export default function SessionsScreen() {
                                       ),
                                     );
                                     setFeedback({
-                                      tone: 'success',
+                                      tone: "success",
                                       message:
-                                        'Landed-cost snapshot saved to My Estimates.',
+                                        "Landed-cost snapshot saved to My Estimates.",
                                     });
                                   }}
                                   onCancel={() => setEstimatingListingId(null)}
@@ -1353,7 +1386,7 @@ export default function SessionsScreen() {
                         setTurns((prev) =>
                           prev.map((t) =>
                             t.id === turn.id
-                              ? { ...t, confirmationState: 'denied' }
+                              ? { ...t, confirmationState: "denied" }
                               : t,
                           ),
                         )
@@ -1401,7 +1434,9 @@ export default function SessionsScreen() {
                 label="Delete session"
                 variant="danger"
                 size="sm"
-                icon={<Trash2 size={12} color={theme.crimson} strokeWidth={2} />}
+                icon={
+                  <Trash2 size={12} color={theme.crimson} strokeWidth={2} />
+                }
                 onPress={() => void handleDeleteActiveSession(activeSession.id)}
               />
             }
@@ -1419,18 +1454,18 @@ export default function SessionsScreen() {
                   style={[
                     styles.stagePill,
                     {
-                      backgroundColor: current
-                        ? theme.ctaBg
-                        : theme.surface,
+                      backgroundColor: current ? theme.ctaBg : theme.surface,
                       borderColor: current ? theme.ctaBg : theme.border,
                     },
-                  ]}>
+                  ]}
+                >
                   <Text
                     style={[
                       styles.stagePillText,
                       { color: current ? theme.ctaText : theme.inkSecondary },
-                    ]}>
-                    {st.replace('_', ' ')}
+                    ]}
+                  >
+                    {st.replace("_", " ")}
                   </Text>
                 </Pressable>
               );
@@ -1457,7 +1492,7 @@ export default function SessionsScreen() {
                       label={`${l.title.slice(0, 22)} (${formatMoney(l.price, l.currency)})`}
                       size="sm"
                       variant={
-                        selectedListingId === l.id ? 'primary' : 'secondary'
+                        selectedListingId === l.id ? "primary" : "secondary"
                       }
                       onPress={() => setSelectedListingId(l.id)}
                     />
@@ -1530,8 +1565,8 @@ export default function SessionsScreen() {
 
 const styles = StyleSheet.create({
   headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
   threadStrip: {
@@ -1539,8 +1574,8 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   threadChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     maxWidth: 210,
     paddingHorizontal: 13,
@@ -1550,11 +1585,11 @@ const styles = StyleSheet.create({
   },
   threadChipText: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontWeight: "600",
     fontFamily: Fonts.sans,
   },
   emptyHero: {
-    alignItems: 'center',
+    alignItems: "center",
     gap: 8,
     paddingVertical: 6,
   },
@@ -1562,35 +1597,35 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginBottom: 2,
   },
   emptyHeroTitle: {
     fontSize: 20,
-    fontWeight: '700',
-    textAlign: 'center',
+    fontWeight: "700",
+    textAlign: "center",
     letterSpacing: -0.4,
     fontFamily: Fonts.sans,
   },
   emptyHeroSub: {
     fontSize: 13.5,
     lineHeight: 20,
-    textAlign: 'center',
+    textAlign: "center",
     maxWidth: 460,
     fontFamily: Fonts.sans,
   },
   suggestionGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   guestNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 10,
     padding: 12,
     borderRadius: Radii.md,
@@ -1616,23 +1651,23 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   pickTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: 11,
   },
   pickThumb: {
     width: 64,
     height: 64,
     borderRadius: Radii.sm,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   pickImg: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   sectionTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
     fontFamily: Fonts.sans,
     marginBottom: 4,
   },
@@ -1642,14 +1677,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   pickTagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 6,
-    alignItems: 'center',
+    alignItems: "center",
   },
   pickTitle: {
     fontSize: 14.5,
-    fontWeight: '700',
+    fontWeight: "700",
     lineHeight: 19,
     fontFamily: Fonts.sans,
   },
@@ -1659,10 +1694,10 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
   },
   pickActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 7,
-    alignItems: 'center',
+    alignItems: "center",
   },
   estimatorWrap: {
     borderWidth: 1,
@@ -1670,8 +1705,8 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   stageRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 7,
   },
   stagePill: {
@@ -1682,17 +1717,17 @@ const styles = StyleSheet.create({
   },
   stagePillText: {
     fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'capitalize',
+    fontWeight: "600",
+    textTransform: "capitalize",
     fontFamily: Fonts.sans,
   },
   studioStack: {
     gap: Spacing.three,
   },
   studioRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "flex-end",
+    flexWrap: "wrap",
     gap: 8,
   },
   smallField: {
