@@ -254,7 +254,10 @@ def build_agent_graph(
                     context,
                     confirmed=(
                         name == "ultrapc_search"
-                        and context.explicit_retailer_discovery
+                        and (
+                            context.product_discovery_requested
+                            or context.explicit_retailer_discovery
+                        )
                     ),
                 )
                 result = (
