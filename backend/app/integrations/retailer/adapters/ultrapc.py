@@ -27,6 +27,7 @@ from app.domain.ingestion.extraction import (
 )
 from app.domain.ingestion.search import SearchCriteria, SearchHit
 from app.domain.money import Money
+from app.domain.normalization.hardware import HARDWARE_CATEGORIES
 from app.integrations.retailer.base import RetailerAdapter
 
 __all__ = ["UltraPCAdapter"]
@@ -154,6 +155,11 @@ class UltraPCAdapter(RetailerAdapter):
     """Adapter for UltraPC (ultrapc.ma)."""
 
     slug = "ultrapc"
+    supported_categories = frozenset(
+        category
+        for category in HARDWARE_CATEGORIES
+        if category.startswith("electronics.")
+    )
 
     def __init__(self, client: httpx.AsyncClient | None = None) -> None:
         self._client = client

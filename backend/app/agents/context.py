@@ -30,7 +30,9 @@ class AgentContext:
     request_id: str
     session_factory: async_sessionmaker[AsyncSession]
     cache: CacheService = field(default_factory=NullCache)
-    explicit_retailer_discovery: bool = False
+    user_query: str | None = None
+    currency: str | None = None
+    retailer_discovery_authorized: bool = False
     clock: Callable[[], datetime] = field(default=_utc_now)
 
     def __post_init__(self) -> None:
@@ -44,8 +46,19 @@ class AgentContext:
             raise ValueError("request_id must be a non-empty string")
         if not callable(self.clock):
             raise TypeError("clock must be callable")
-        if not isinstance(self.explicit_retailer_discovery, bool):
-            raise TypeError("explicit_retailer_discovery must be a bool")
+        if self.user_query is not None and not isinstance(self.user_query, str):
+            raise TypeError("user_query must be a string or None")
+        if self.currency is not None and (
+            not isinstance(self.currency, str)
+            or len(self.currency) != 3
+            or not self.currency.isascii()
+            or not self.currency.isalpha()
+        ):
+            raise ValueError("currency must be a three-letter ASCII code or None")
+        if self.currency is not None:
+            object.__setattr__(self, "currency", self.currency.upper())
+        if not isinstance(self.retailer_discovery_authorized, bool):
+            raise TypeError("retailer_discovery_authorized must be a bool")
         try:
             role = UserRole(self.role)
         except ValueError as exc:

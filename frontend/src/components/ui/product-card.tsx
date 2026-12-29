@@ -21,6 +21,7 @@ import { useTheme } from "@/hooks/use-theme";
 
 export interface ProductCardProps {
   title: string | null;
+  brand?: string | null;
   retailer: string | null;
   price: number | null;
   currency: string | null;
@@ -28,6 +29,10 @@ export interface ProductCardProps {
   sourceUrl: string | null;
   availability: string | null;
   condition: string | null;
+  specifications?: Record<string, string>;
+  constraints?: Record<string, string>;
+  budgetMatch?: boolean | null;
+  matchType?: "exact" | "partial" | "alternative";
   onPress?: () => void;
 }
 
@@ -45,6 +50,7 @@ function isValidHttpUrl(value: string | null | undefined): boolean {
 
 export function ProductCard({
   title,
+  brand = null,
   retailer,
   price,
   currency,
@@ -52,6 +58,10 @@ export function ProductCard({
   sourceUrl,
   availability,
   condition,
+  specifications = {},
+  constraints = {},
+  budgetMatch = null,
+  matchType = "partial",
   onPress,
 }: ProductCardProps) {
   const theme = useTheme();
@@ -73,6 +83,13 @@ export function ProductCard({
 
   const conditionText =
     condition && condition.trim() ? `Condition: ${condition}` : null;
+  const specificationEntries = Object.entries(specifications).slice(0, 4);
+  const matchLabel =
+    matchType === "exact"
+      ? "Exact match"
+      : matchType === "alternative"
+        ? "Alternative"
+        : "Partial match";
 
   const handlePress = () => {
     if (hasValidSource && sourceUrl) {
@@ -129,6 +146,11 @@ export function ProductCard({
       <Text style={[styles.title, { color: theme.ink }]} numberOfLines={2}>
         {title || "Untitled product"}
       </Text>
+      {brand ? (
+        <Text style={[styles.brand, { color: theme.inkSecondary }]}>
+          {brand}
+        </Text>
+      ) : null}
 
       {/* Retailer */}
       <View style={styles.retailerRow}>
@@ -161,6 +183,30 @@ export function ProductCard({
         <Text style={[styles.availabilityText, { color: theme.inkSecondary }]}>
           Availability: {availabilityText}
         </Text>
+      </View>
+      <View style={styles.evidenceSection}>
+        <Text style={[styles.evidenceHeading, { color: theme.ink }]}>
+          {matchLabel}
+          {budgetMatch === false ? " · Over budget" : ""}
+          {budgetMatch === true ? " · Within budget" : ""}
+        </Text>
+        {Object.entries(constraints).map(([name, status]) => (
+          <Text
+            key={`constraint-${name}`}
+            style={[styles.evidenceText, { color: theme.inkSecondary }]}
+          >
+            {name.replace(/_/g, " ")}: {status.replace(/_/g, " ")}
+          </Text>
+        ))}
+        {specificationEntries.map(([name, value]) => (
+          <Text
+            key={`specification-${name}`}
+            style={[styles.evidenceText, { color: theme.inkSecondary }]}
+            numberOfLines={2}
+          >
+            {name.replace(/_/g, " ")}: {value}
+          </Text>
+        ))}
       </View>
 
       {/* Action */}
@@ -219,6 +265,11 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     marginTop: Spacing.one,
   },
+  brand: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontFamily: Fonts.sans,
+  },
   retailerRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -257,6 +308,18 @@ const styles = StyleSheet.create({
   availabilityText: {
     fontSize: 12,
     fontWeight: "500",
+    fontFamily: Fonts.sans,
+  },
+  evidenceSection: {
+    gap: Spacing.one,
+  },
+  evidenceHeading: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontFamily: Fonts.sans,
+  },
+  evidenceText: {
+    fontSize: 11,
     fontFamily: Fonts.sans,
   },
   actionButton: {
