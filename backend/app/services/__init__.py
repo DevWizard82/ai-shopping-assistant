@@ -11,6 +11,7 @@ from app.services.price_history import PriceHistoryService
 from app.services.pricing_intelligence import PricingIntelligenceService
 from app.services.product import ProductService
 from app.services.retailer import RetailerService
+from app.services.retailer_discovery import RetailerDiscoveryService
 from app.services.retailer_integration import RetailerIntegrationService
 from app.services.search_result import SearchResultService
 from app.services.shipping import ShippingProfileService
@@ -31,6 +32,7 @@ __all__ = [
     "PriceHistoryService",
     "PricingIntelligenceService",
     "ProductService",
+    "RetailerDiscoveryService",
     "RetailerIntegrationService",
     "RetailerService",
     "SearchResultService",

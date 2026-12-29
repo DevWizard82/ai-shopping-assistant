@@ -77,7 +77,10 @@ export interface AgentMatchedProduct {
  */
 export interface AgentRetailerProduct {
   id: string;
+  listingId: string | null;
+  productId: string | null;
   title: string | null;
+  brand: string | null;
   retailer: string | null;
   price: number | null;
   currency: string | null;
@@ -85,10 +88,14 @@ export interface AgentRetailerProduct {
   sourceUrl: string | null;
   availability: string | null;
   condition: string | null;
+  specifications: Record<string, string>;
+  constraints: Record<string, string>;
+  budgetMatch: boolean | null;
+  matchType: 'exact' | 'partial' | 'alternative';
 }
 
 /**
- * Extracts UltraPC retailer product results from execution evidence.
+ * Extracts supported-retailer results from execution evidence.
  * Only includes successful tool results with actual product data.
  */
 export function extractRetailerProducts(
@@ -98,40 +105,85 @@ export function extractRetailerProducts(
 
   for (const item of evidence) {
     if (!item.ok) continue;
-    if (item.tool_name !== 'ultrapc_search') continue;
+    if (
+      item.tool_name !== 'discover_products' &&
+      item.tool_name !== 'ultrapc_search'
+    ) {
+      continue;
+    }
 
-    const result = item.result;
-    if (typeof result !== 'object' || result === null || Array.isArray(result)) continue;
+    const result = isRecord(item.result) ? item.result : null;
+    if (!result) continue;
 
-    // Handle both raw tool result and wrapped ToolResult output
     const output =
-      typeof (result as any).ok === 'boolean' && 'data' in (result as any)
-        ? (result as any).data
+      typeof result.ok === 'boolean' && 'data' in result
+        ? (isRecord(result.data) ? result.data : null)
         : result;
 
-    if (typeof output !== 'object' || output === null || Array.isArray(output)) continue;
+    if (!output) continue;
 
-    const results = (output as any).results;
-    if (!Array.isArray(results)) continue;
+    const resultItems = Array.isArray(output.results) ? output.results : [];
 
-    for (const product of results) {
-      if (typeof product !== 'object' || product === null) continue;
-
-      const sourceUrl = typeof product.source_url === 'string' ? product.source_url : null;
-      const imageUrl = typeof product.image_url === 'string' ? product.image_url : null;
+    for (const value of resultItems) {
+      if (!isRecord(value)) continue;
+      const sourceUrl = isHttpUrl(value.source_url) ? value.source_url : null;
+      const imageUrl = isHttpUrl(value.image_url) ? value.image_url : null;
+      const specifications = isRecord(value.specifications)
+        ? Object.fromEntries(
+            Object.entries(value.specifications).filter(
+              (entry): entry is [string, string] => typeof entry[1] === 'string',
+            ),
+          )
+        : {};
+      const constraints = isRecord(value.constraints)
+        ? Object.fromEntries(
+            Object.entries(value.constraints).filter(
+              (entry): entry is [string, string] => typeof entry[1] === 'string',
+            ),
+          )
+        : {};
+      const rawPrice = value.price;
+      const numericPrice =
+        typeof rawPrice === 'number'
+          ? rawPrice
+          : typeof rawPrice === 'string'
+            ? Number.parseFloat(rawPrice)
+            : Number.NaN;
+      const legacyResult = item.tool_name === 'ultrapc_search';
 
       products.push({
-        id: typeof product.retailer_identifier === 'string' && product.retailer_identifier
-          ? product.retailer_identifier
-          : sourceUrl || `ultrapc-${products.length}`,
-        title: typeof product.title === 'string' ? product.title : null,
-        retailer: 'UltraPC',
-        price: typeof product.price === 'number' ? product.price : null,
-        currency: typeof product.currency === 'string' ? product.currency : null,
+        id:
+          (typeof value.retailer_identifier === 'string' &&
+            value.retailer_identifier) ||
+          sourceUrl ||
+          `${legacyResult ? 'ultrapc' : 'retailer'}-${products.length}`,
+        listingId: typeof value.listing_id === 'string' ? value.listing_id : null,
+        productId: typeof value.product_id === 'string' ? value.product_id : null,
+        title: typeof value.title === 'string' ? value.title : null,
+        brand: typeof value.brand === 'string' ? value.brand : null,
+        retailer:
+          typeof value.retailer === 'string'
+            ? value.retailer
+            : typeof value.retailer_slug === 'string'
+              ? value.retailer_slug
+              : legacyResult
+                ? 'UltraPC'
+                : null,
+        price: Number.isFinite(numericPrice) ? numericPrice : null,
+        currency: typeof value.currency === 'string' ? value.currency : null,
         imageUrl,
         sourceUrl,
-        availability: typeof product.availability === 'string' ? product.availability : null,
-        condition: typeof product.condition === 'string' ? product.condition : null,
+        availability:
+          typeof value.availability === 'string' ? value.availability : null,
+        condition: typeof value.condition === 'string' ? value.condition : null,
+        specifications,
+        constraints,
+        budgetMatch:
+          typeof value.budget_match === 'boolean' ? value.budget_match : null,
+        matchType:
+          value.match_type === 'exact' || value.match_type === 'alternative'
+            ? value.match_type
+            : 'partial',
       });
     }
   }
@@ -406,6 +458,39 @@ export function buildEvidenceSources(
             : undefined;
         sources.push({ id, label, url: offer.url, priceLabel });
       }
+    } else if (
+      (item.tool_name === 'discover_products' ||
+        item.tool_name === 'ultrapc_search') &&
+      isRecord(item.result) &&
+      Array.isArray(item.result.results)
+    ) {
+      for (const product of item.result.results) {
+        if (!isRecord(product) || !isHttpUrl(product.source_url)) continue;
+        const id =
+          typeof product.listing_id === 'string'
+            ? product.listing_id
+            : product.source_url;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const retailer =
+          typeof product.retailer === 'string'
+            ? product.retailer
+            : typeof product.retailer_slug === 'string'
+              ? product.retailer_slug
+              : 'Retailer';
+        const priceLabel =
+          product.price !== null &&
+          product.price !== undefined &&
+          typeof product.currency === 'string'
+            ? `${String(product.price)} ${product.currency}`
+            : undefined;
+        sources.push({
+          id,
+          label: retailer,
+          url: product.source_url,
+          priceLabel,
+        });
+      }
     }
   }
 
@@ -549,6 +634,16 @@ function parseEvidenceArray(raw: unknown): AgentEvidenceRead[] {
     });
   }
   return items;
+}
+
+/**
+ * Restores source-backed retailer cards from one persisted agent run.
+ */
+export function extractRetailerProductsFromRun(
+  run: AgentRunRead,
+): AgentRetailerProduct[] {
+  if (!isRecord(run.output_data)) return [];
+  return extractRetailerProducts(parseEvidenceArray(run.output_data.evidence));
 }
 
 function parseStringArray(raw: unknown): string[] {

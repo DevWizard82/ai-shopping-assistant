@@ -55,17 +55,22 @@ class GraphLimits:
 
 
 def _tool_definitions(registry: ToolRegistry, context: AgentContext) -> list[dict]:
-    return [
-        {
+    definitions = []
+    for spec in registry.tools_for(context.role):
+        if spec.name == "discover_products":
+            continue
+        contract = spec.public_contract(context.role)
+        if contract is None:
+            continue
+        definitions.append({
             "type": "function",
             "function": {
                 "name": contract["name"],
                 "description": contract["description"],
                 "parameters": contract["input_schema"],
             },
-        }
-        for contract in registry.contracts_for(context.role)
-    ]
+        })
+    return definitions
 
 
 def _add_tokens(current: int | None, added: int | None) -> int | None:
@@ -96,6 +101,10 @@ def _extract_product_ids(evidence: list[dict[str, Any]]) -> list[str]:
             for listing in data:
                 if isinstance(listing, dict):
                     add(listing.get("product_id"))
+        elif name == "discover_products" and isinstance(data, dict):
+            for result in data.get("results", []):
+                if isinstance(result, dict):
+                    add(result.get("product_id"))
         elif name == "get_product_offers" and isinstance(item.get("arguments"), dict):
             add(item["arguments"].get("product_id"))
         elif name == "match_products" and isinstance(item.get("arguments"), dict):
@@ -253,8 +262,8 @@ def build_agent_graph(
                     arguments if isinstance(arguments, dict) else raw_arguments,
                     context,
                     confirmed=(
-                        name == "ultrapc_search"
-                        and context.explicit_retailer_discovery
+                        name == "discover_products"
+                        and context.retailer_discovery_authorized
                     ),
                 )
                 result = (
@@ -319,7 +328,11 @@ def build_agent_graph(
     builder = StateGraph(AgentState)
     builder.add_node("llm", call_llm)
     builder.add_node("dispatch", dispatch_tools)
-    builder.add_edge(START, "llm")
+    builder.add_conditional_edges(
+        START,
+        lambda state: "dispatch" if state["pending_calls"] else "llm",
+        {"dispatch": "dispatch", "llm": "llm"},
+    )
     builder.add_conditional_edges("llm", route_after_llm, {"dispatch": "dispatch", END: END})
     builder.add_edge("dispatch", "llm")
     graph = builder.compile()
@@ -335,9 +348,42 @@ def build_agent_graph(
                 if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
                     messages.append({"role": role, "content": content[:4000]})
         messages.append({"role": "user", "content": query})
+        pending_calls: list[dict[str, Any]] = []
+        if (
+            context.retailer_discovery_authorized
+            and any(
+                spec.name == "discover_products"
+                for spec in registry.tools_for(context.role)
+            )
+        ):
+            call_id = f"server-discovery-{context.run_id}"
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {
+                                "name": "discover_products",
+                                "arguments": "{}",
+                            },
+                        }
+                    ],
+                }
+            )
+            pending_calls.append(
+                {
+                    "id": call_id,
+                    "name": "discover_products",
+                    "arguments": {},
+                    "raw_arguments": "{}",
+                }
+            )
         initial: AgentState = {
             "messages": messages,
-            "pending_calls": [],
+            "pending_calls": pending_calls,
             "evidence": [],
             "steps": 0,
             "tool_counts": {},

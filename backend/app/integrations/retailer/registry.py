@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from app.integrations.retailer.adapters.ultrapc import UltraPCAdapter
+from app.integrations.retailer.adapters.nextlevelpc import NextLevelPCAdapter
 from app.integrations.retailer.base import RetailerAdapter
 
 __all__ = [
@@ -66,6 +67,7 @@ class AdapterRegistry:
 
 DEFAULT_ADAPTER_REGISTRY = AdapterRegistry({
     "ultrapc": UltraPCAdapter(),
+    "nextlevelpc": NextLevelPCAdapter(),
 })
 
 
