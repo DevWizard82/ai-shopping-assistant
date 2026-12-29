@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 
 import {
   ApiError,
@@ -102,6 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [token, setToken] = useState<string | null>(null);
   const [tokenOrigin, setTokenOrigin] = useState<string | null>(null);
+  const [sessionOrigin, setSessionOrigin] = useState<string | null>(null);
   const [storageReady, setStorageReady] = useState<boolean>(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean>(false);
   const [needsTour, setNeedsTour] = useState<boolean>(false);
@@ -127,12 +129,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return decodeJwtPayload(token);
   }, [token]);
 
-  const userId = decodedToken?.sub ?? null;
+  const userId = decodedToken?.sub ?? user?.id ?? null;
 
   const isAuthenticated =
-    Boolean(token) &&
-    tokenOrigin !== null &&
-    tokenOrigin === apiOrigin(apiBaseUrl);
+    Boolean(
+      (token && tokenOrigin === apiOrigin(apiBaseUrl)) ||
+        (Platform.OS === 'web' && user && sessionOrigin === apiOrigin(apiBaseUrl)),
+    );
 
   const role: UserRole | null = useMemo(() => {
     if (!isAuthenticated) return null;
@@ -150,6 +153,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Secure deletion failed; memory is still cleared and no plaintext
       // fallback is used.
     }
+    if (Platform.OS === 'web') {
+      try {
+        await authApi.logout();
+      } catch {
+        // Best-effort cookie clear; local state is always cleared.
+      }
+    }
     storage.removeItem(STORAGE_NEEDS_TOUR_KEY);
     pendingBiometricRecord.current = null;
     setCanBiometricUnlock(false);
@@ -157,6 +167,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     configureApiClient({ token: null, tokenOrigin: null });
     setToken(null);
     setTokenOrigin(null);
+    setSessionOrigin(null);
     setUser(null);
     setNeedsTour(false);
   }, []);
@@ -264,19 +275,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshUser = useCallback(async () => {
-    if (!token || !userId) {
+    if (!isAuthenticated || !userId) {
       setUser(null);
       return;
     }
     try {
-      const profile = await usersApi.get(userId);
+      const profile = token ? await usersApi.get(userId) : await authApi.me();
       setUser(profile);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         await logout();
       }
     }
-  }, [token, userId, logout]);
+  }, [isAuthenticated, token, userId, logout]);
 
   useEffect(() => {
     if (bootstrapped.current) return;
@@ -392,6 +403,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (record) {
           await authStorage.clear().catch(() => undefined);
+        } else if (Platform.OS === 'web') {
+          try {
+            configureApiClient({ token: null, tokenOrigin: nextOrigin });
+            const session = await authApi.session();
+            if (active && session.authenticated && session.user) {
+              setSessionOrigin(nextOrigin);
+              setUser(session.user);
+              setNeedsTour(pendingTour);
+            } else {
+              configureApiClient({ token: null, tokenOrigin: null });
+              if (active) {
+                setSessionOrigin(null);
+                setUser(null);
+              }
+            }
+          } catch {
+            configureApiClient({ token: null, tokenOrigin: null });
+            if (active) {
+              setSessionOrigin(null);
+              setUser(null);
+            }
+          }
         }
       }
 
@@ -472,6 +505,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       setToken(response.access_token);
       setTokenOrigin(origin);
+      setSessionOrigin(origin);
 
       const decoded = decodeJwtPayload(response.access_token);
       if (decoded?.sub) {
@@ -504,6 +538,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setBiometricRestorePending(false);
           setToken(nextToken);
           setTokenOrigin(nextTokenOrigin);
+          setSessionOrigin(nextTokenOrigin);
         },
         decodeSubject: (nextToken) =>
           decodeJwtPayload(nextToken)?.sub ?? null,
@@ -553,6 +588,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       setToken(response.access_token);
       setTokenOrigin(origin);
+      setSessionOrigin(origin);
       setUser(created);
     },
     [apiBaseUrl, trustedOrigin],

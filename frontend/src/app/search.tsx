@@ -1,7 +1,7 @@
-import type { ImageSource } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ExternalLink, Heart, Store, X } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ImageSource } from "expo-image";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { ExternalLink, Heart, Store, X } from "lucide-react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Modal,
@@ -10,7 +10,7 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
+} from "react-native";
 
 import {
   listingsApi,
@@ -21,121 +21,33 @@ import {
   type ProductRead,
   type RetailerRead,
   type WishlistItemRead,
-} from '@/api';
+} from "@/api";
 import SearchFiltersScreen, {
   type SearchProduct,
-} from '@/components/patterns/search-filters';
-import { Badge, Banner, Button, LoadingState } from '@/components/ui/basic';
-import { Fonts } from '@/constants/theme';
-import { useApp } from '@/context/AppContext';
-import { useTheme } from '@/hooks/use-theme';
-import { addDemoDealNotification } from '@/lib/demo-deal-notifications';
-import { formatMoney, toNumber } from '@/lib/format';
-
-const PROD_HEADPHONES_IMG = require('../../assets/images/editorial/prod-headphones.jpg');
-const PROD_MOUSE_IMG = require('../../assets/images/editorial/prod-mouse.jpg');
-const PROD_MONITOR_IMG = require('../../assets/images/editorial/prod-monitor.jpg');
-
-function pickProductImage(product: ProductRead): ImageSource {
-  const hay =
-    `${product.name} ${product.category ?? ''} ${product.brand ?? ''}`.toLowerCase();
-  if (
-    hay.includes('headphone') ||
-    hay.includes('audio') ||
-    hay.includes('xm5') ||
-    hay.includes('sony')
-  ) {
-    return PROD_HEADPHONES_IMG;
-  }
-  if (
-    hay.includes('monitor') ||
-    hay.includes('display') ||
-    hay.includes('ultrafine') ||
-    hay.includes('lg')
-  ) {
-    return PROD_MONITOR_IMG;
-  }
-  return PROD_MOUSE_IMG;
-}
+} from "@/components/patterns/search-filters";
+import { Badge, Banner, Button, LoadingState } from "@/components/ui/basic";
+import { Fonts } from "@/constants/theme";
+import { useApp } from "@/context/AppContext";
+import { useTheme } from "@/hooks/use-theme";
+import { formatAvailability, formatMoney, toNumber } from "@/lib/format";
+import { getProductImage } from "@/lib/product-media";
 
 function formatCompactMad(value: string | number, currency: string): string {
   const num = toNumber(value);
   if (num === null) return formatMoney(value, currency);
-  const rounded = Math.round(num).toLocaleString('en-US');
+  const rounded = Math.round(num).toLocaleString("en-US");
   const cur = currency.toUpperCase();
-  if (cur === 'MAD') return `${rounded} MAD`;
-  if (cur === 'USD') return `$${rounded}`;
-  if (cur === 'EUR') return `€${rounded}`;
+  if (cur === "MAD") return `${rounded} MAD`;
+  if (cur === "USD") return `$${rounded}`;
+  if (cur === "EUR") return `€${rounded}`;
   return `${rounded} ${cur}`;
 }
-
-function deterministicRating(seed: string): { rating: number; reviews: number } {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  const abs = Math.abs(hash);
-  const rating = Number((4.2 + (abs % 8) * 0.1).toFixed(1));
-  const reviews = 48 + (abs % 420);
-  return { rating, reviews };
-}
-
-const FALLBACK_PRODUCTS: SearchProduct[] = [
-  {
-    id: 'fallback-xm5',
-    name: 'Sony WH-1000XM5 Wireless Headphones',
-    category: 'Audio',
-    finish: 'Midnight Black · 3 Moroccan stores',
-    price: 3390,
-    was: 3790,
-    currency: 'MAD',
-    rating: 4.8,
-    reviews: 312,
-    freeShipping: true,
-    inStock: true,
-    image: PROD_HEADPHONES_IMG,
-    alt: 'Sony WH-1000XM5 Wireless Headphones',
-    tint: '#E6DCFD',
-  },
-  {
-    id: 'fallback-mx3s',
-    name: 'Logitech MX Master 3S Mouse',
-    category: 'Accessories',
-    finish: 'Graphite · Quiet-click wireless',
-    price: 1049,
-    was: 1290,
-    currency: 'MAD',
-    rating: 4.7,
-    reviews: 194,
-    freeShipping: true,
-    inStock: true,
-    image: PROD_MOUSE_IMG,
-    alt: 'Logitech MX Master 3S Mouse',
-    tint: '#E6DCFD',
-  },
-  {
-    id: 'fallback-lg27',
-    name: 'LG UltraFine 27" 4K USB-C Monitor',
-    category: 'Monitors',
-    finish: 'IPS 4K · 90W Power Delivery',
-    price: 4890,
-    was: 5490,
-    currency: 'MAD',
-    rating: 4.6,
-    reviews: 128,
-    freeShipping: false,
-    inStock: true,
-    image: PROD_MONITOR_IMG,
-    alt: 'LG UltraFine 27" 4K USB-C Monitor',
-    tint: '#E6DCFD',
-  },
-];
 
 export default function SearchRoute() {
   const theme = useTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
-  const { apiBaseUrl, isAuthenticated, userId } = useApp();
+  const { apiBaseUrl, isAuthenticated } = useApp();
 
   const [products, setProducts] = useState<ProductRead[]>([]);
   const [retailers, setRetailers] = useState<RetailerRead[]>([]);
@@ -144,7 +56,6 @@ export default function SearchRoute() {
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [demoMessage, setDemoMessage] = useState<string | null>(null);
 
   const loadMarket = useCallback(async () => {
     setLoading(true);
@@ -166,7 +77,9 @@ export default function SearchRoute() {
         setWishlist([]);
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Could not load catalog data.');
+      setLoadError(
+        err instanceof Error ? err.message : "Could not load catalog data.",
+      );
     } finally {
       setLoading(false);
     }
@@ -188,6 +101,7 @@ export default function SearchRoute() {
   const offersByProduct = useMemo(() => {
     const map = new Map<string, ListingRead[]>();
     for (const listing of listings) {
+      if (!listing.product_id) continue;
       const arr = map.get(listing.product_id) ?? [];
       arr.push(listing);
       map.set(listing.product_id, arr);
@@ -200,8 +114,6 @@ export default function SearchRoute() {
   }, [listings]);
 
   const searchProducts = useMemo<SearchProduct[]>(() => {
-    if (products.length === 0) return FALLBACK_PRODUCTS;
-
     return products.map((product) => {
       const offers = offersByProduct.get(product.id) ?? [];
       const lowest = offers[0] ?? null;
@@ -209,48 +121,45 @@ export default function SearchRoute() {
       const lowNum = toNumber(lowest?.price) ?? 0;
       const highNum = toNumber(highest?.price);
 
-      const fallbackMeta = deterministicRating(product.id + product.name);
       const attrRating = toNumber(
         product.attributes?.rating as string | number | undefined,
       );
       const avgRating =
         attrRating !== null
           ? Number(Math.min(5, Math.max(1, attrRating)).toFixed(1))
-          : fallbackMeta.rating;
+          : undefined;
       const attrReviews = toNumber(
         product.attributes?.reviews as string | number | undefined,
       );
       const totalReviews =
-        attrReviews !== null ? Math.round(attrReviews) : fallbackMeta.reviews;
+        attrReviews !== null ? Math.round(attrReviews) : undefined;
 
       const inStock =
-        offers.length === 0 ||
+        offers.length > 0 &&
         offers.some(
-          (o) => (o.availability ?? 'in_stock').toLowerCase() !== 'out_of_stock',
+          (o) => formatAvailability(o.availability) !== "Out of stock",
         );
-      const freeShipping =
-        product.attributes?.free_shipping === true || lowNum >= 1000;
+      const freeShipping = product.attributes?.free_shipping === true;
 
       const storeSummary =
         offers.length > 0
-          ? `${offers.length} ${offers.length === 1 ? 'store' : 'stores'}`
-          : 'Tracked product';
+          ? `${offers.length} ${offers.length === 1 ? "store" : "stores"}`
+          : "Tracked product";
       const finishParts = [product.brand, storeSummary].filter(Boolean);
 
       return {
         id: product.id,
         name: product.name,
-        category: product.category || 'Featured',
-        finish: finishParts.join(' · '),
+        category: product.category || "Featured",
+        finish: finishParts.join(" · "),
         price: lowNum,
-        was:
-          highNum !== null && highNum > lowNum ? highNum : undefined,
-        currency: lowest?.currency || 'MAD',
+        was: highNum !== null && highNum > lowNum ? highNum : undefined,
+        currency: lowest?.currency || "MAD",
         rating: avgRating,
         reviews: totalReviews,
         freeShipping,
         inStock,
-        image: pickProductImage(product),
+        image: getProductImage(product, lowest?.image_url),
         alt: product.name,
         tint: theme.surfaceSubtle,
         offerCount: offers.length,
@@ -272,16 +181,10 @@ export default function SearchRoute() {
       if (p.brand) terms.add(p.brand.toLowerCase());
       if (p.category) terms.add(p.category.toLowerCase());
     }
-    for (const fallback of ['sony', 'headphones', 'logitech', 'monitor', 'audio', '4k']) {
-      if (terms.size < 6) terms.add(fallback);
-    }
     return Array.from(terms).slice(0, 6);
   }, [products]);
 
-  const savedIds = useMemo(
-    () => wishlist.map((w) => w.product_id),
-    [wishlist],
-  );
+  const savedIds = useMemo(() => wishlist.map((w) => w.product_id), [wishlist]);
 
   const handleToggleSaved = async ({
     id,
@@ -291,15 +194,7 @@ export default function SearchRoute() {
     saved: boolean;
   }) => {
     if (!isAuthenticated) {
-      router.push('/sign-in');
-      return;
-    }
-    if (id.startsWith('fallback-')) {
-      const product = searchProducts.find((item) => item.id === id);
-      if (saved && product && userId) {
-        addDemoDealNotification(userId, product);
-        setDemoMessage(`Demo deal alert added for ${product.name}. Open the bell to see it.`);
-      }
+      router.push("/sign-in");
       return;
     }
     try {
@@ -313,7 +208,9 @@ export default function SearchRoute() {
       setWishlist(wl);
       setLoadError(null);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Could not update wishlist.');
+      setLoadError(
+        err instanceof Error ? err.message : "Could not update wishlist.",
+      );
     }
   };
 
@@ -322,7 +219,7 @@ export default function SearchRoute() {
     [products, activeProductId],
   );
   const activeOffers = useMemo(
-    () => (activeProductId ? offersByProduct.get(activeProductId) ?? [] : []),
+    () => (activeProductId ? (offersByProduct.get(activeProductId) ?? []) : []),
     [offersByProduct, activeProductId],
   );
 
@@ -344,16 +241,13 @@ export default function SearchRoute() {
           onDismiss={() => setLoadError(null)}
         />
       ) : null}
-      {demoMessage ? (
-        <Banner message={demoMessage} onDismiss={() => setDemoMessage(null)} />
-      ) : null}
       <SearchFiltersScreen
         data={{
           products: searchProducts,
           categories,
           saved: savedIds,
           trending,
-          initialQuery: params.q ?? '',
+          initialQuery: params.q ?? "",
         }}
         chrome={{ tabBar: false }}
         on={{
@@ -361,14 +255,14 @@ export default function SearchRoute() {
             if (router.canGoBack()) {
               router.back();
             } else {
-              router.replace('/');
+              router.replace("/");
             }
           },
           openProduct: ({ id }) => {
             if (products.some((p) => p.id === id)) {
               setActiveProductId(id);
             } else {
-              router.push('/catalog');
+              router.push("/catalog");
             }
           },
           toggleSaved: handleToggleSaved,
@@ -380,10 +274,12 @@ export default function SearchRoute() {
         visible={activeProduct !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setActiveProductId(null)}>
+        onRequestClose={() => setActiveProductId(null)}
+      >
         <Pressable
           style={styles.modalBackdrop}
-          onPress={() => setActiveProductId(null)}>
+          onPress={() => setActiveProductId(null)}
+        >
           <Pressable
             onPress={(e) => e.stopPropagation()}
             style={[
@@ -392,17 +288,18 @@ export default function SearchRoute() {
                 backgroundColor: theme.surface,
                 borderColor: theme.border,
               },
-            ]}>
+            ]}
+          >
             {activeProduct ? (
               <>
                 <View style={styles.modalTopRow}>
                   <View style={styles.modalHeaderLeft}>
                     <Text
-                      style={[
-                        styles.modalBrand,
-                        { color: theme.inkSecondary },
-                      ]}>
-                      {activeProduct.brand || activeProduct.category || 'Product'}
+                      style={[styles.modalBrand, { color: theme.inkSecondary }]}
+                    >
+                      {activeProduct.brand ||
+                        activeProduct.category ||
+                        "Product"}
                     </Text>
                     <Text style={[styles.modalTitle, { color: theme.ink }]}>
                       {activeProduct.name}
@@ -414,14 +311,16 @@ export default function SearchRoute() {
                     style={[
                       styles.modalCloseCircle,
                       { backgroundColor: theme.surfaceSubtle },
-                    ]}>
+                    ]}
+                  >
                     <X size={17} color={theme.ink} strokeWidth={2} />
                   </Pressable>
                 </View>
 
                 {activeProduct.description ? (
                   <Text
-                    style={[styles.modalDesc, { color: theme.inkSecondary }]}>
+                    style={[styles.modalDesc, { color: theme.inkSecondary }]}
+                  >
                     {activeProduct.description}
                   </Text>
                 ) : null}
@@ -429,7 +328,8 @@ export default function SearchRoute() {
                 <View style={styles.modalOffersList}>
                   {activeOffers.length === 0 ? (
                     <Text
-                      style={[styles.mutedCopy, { color: theme.inkSecondary }]}>
+                      style={[styles.mutedCopy, { color: theme.inkSecondary }]}
+                    >
                       No competing retail offers tracked for this product yet.
                     </Text>
                   ) : (
@@ -438,7 +338,7 @@ export default function SearchRoute() {
                       const storeName =
                         retailerMap.get(offer.retailer_id)?.name ??
                         offer.seller_name ??
-                        'Retailer';
+                        "Retailer";
                       return (
                         <Pressable
                           key={offer.id}
@@ -453,7 +353,8 @@ export default function SearchRoute() {
                                 ? theme.primary
                                 : theme.borderLight,
                             },
-                          ]}>
+                          ]}
+                        >
                           <View style={styles.modalOfferLeft}>
                             <View style={styles.modalStoreRow}>
                               <Store
@@ -465,7 +366,8 @@ export default function SearchRoute() {
                                 style={[
                                   styles.modalStoreName,
                                   { color: theme.ink },
-                                ]}>
+                                ]}
+                              >
                                 {storeName}
                               </Text>
                               {isBest ? (
@@ -477,7 +379,8 @@ export default function SearchRoute() {
                               style={[
                                 styles.offerSubtitle,
                                 { color: theme.inkSecondary },
-                              ]}>
+                              ]}
+                            >
                               {offer.title}
                             </Text>
                           </View>
@@ -487,7 +390,8 @@ export default function SearchRoute() {
                               style={[
                                 styles.modalOfferPrice,
                                 { color: theme.ink },
-                              ]}>
+                              ]}
+                            >
                               {formatCompactMad(offer.price, offer.currency)}
                             </Text>
                             <ExternalLink
@@ -506,8 +410,8 @@ export default function SearchRoute() {
                   <Button
                     label={
                       wishlistByProduct.has(activeProduct.id)
-                        ? 'Saved in Wishlist'
-                        : 'Save to Wishlist'
+                        ? "Saved in Wishlist"
+                        : "Save to Wishlist"
                     }
                     variant="secondary"
                     icon={
@@ -517,7 +421,7 @@ export default function SearchRoute() {
                         fill={
                           wishlistByProduct.has(activeProduct.id)
                             ? theme.ink
-                            : 'transparent'
+                            : "transparent"
                         }
                         strokeWidth={1.8}
                       />
@@ -533,7 +437,7 @@ export default function SearchRoute() {
                     label="Price History"
                     onPress={() => {
                       setActiveProductId(null);
-                      router.push('/catalog');
+                      router.push("/catalog");
                     }}
                   />
                 </View>
@@ -549,31 +453,31 @@ export default function SearchRoute() {
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(24, 13, 56, 0.48)',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    padding: Platform.OS === 'web' ? 20 : 12,
+    backgroundColor: "rgba(24, 13, 56, 0.48)",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    padding: Platform.OS === "web" ? 20 : 12,
   },
   modalSheet: {
-    width: '100%',
+    width: "100%",
     maxWidth: 480,
     borderRadius: 26,
     borderWidth: 1,
     padding: 20,
     gap: 14,
-    marginBottom: Platform.OS === 'web' ? 12 : 8,
+    marginBottom: Platform.OS === "web" ? 12 : 8,
   },
   modalTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
     gap: 12,
   },
   modalHeaderLeft: { flex: 1, gap: 2 },
-  modalBrand: { fontSize: 12.5, fontWeight: '600', fontFamily: Fonts.sans },
+  modalBrand: { fontSize: 12.5, fontWeight: "600", fontFamily: Fonts.sans },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: -0.3,
     fontFamily: Fonts.sans,
   },
@@ -581,16 +485,16 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   modalDesc: { fontSize: 13.5, lineHeight: 20, fontFamily: Fonts.sans },
   mutedCopy: { fontSize: 13, lineHeight: 18, fontFamily: Fonts.sans },
   modalOffersList: { gap: 8 },
   modalOfferRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 12,
     padding: 13,
     borderRadius: 16,
@@ -598,23 +502,23 @@ const styles = StyleSheet.create({
   },
   modalOfferLeft: { flex: 1, minWidth: 0, gap: 3 },
   modalStoreRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
-  modalStoreName: { fontSize: 14, fontWeight: '700', fontFamily: Fonts.sans },
+  modalStoreName: { fontSize: 14, fontWeight: "700", fontFamily: Fonts.sans },
   offerSubtitle: { fontSize: 12, fontFamily: Fonts.sans },
-  modalOfferRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modalOfferRight: { flexDirection: "row", alignItems: "center", gap: 8 },
   modalOfferPrice: {
     fontSize: 14.5,
-    fontWeight: '700',
+    fontWeight: "700",
     fontFamily: Fonts.sans,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
   modalFooter: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+    flexDirection: "row",
+    justifyContent: "flex-end",
     gap: 8,
     marginTop: 4,
   },

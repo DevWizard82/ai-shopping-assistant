@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -5,7 +6,12 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import CacheDep, CuratorUser, get_db
-from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
+from app.schemas.listing import (
+    DiscoveryListingPageRead,
+    ListingCreate,
+    ListingRead,
+    ListingUpdate,
+)
 from app.services import ListingService
 
 router = APIRouter()
@@ -48,6 +54,39 @@ async def search_listings(
     limit: int = Query(default=20, ge=1, le=100),
 ):
     return await service.search_listings(q, limit=limit)
+
+
+@router.get("/discovery", response_model=DiscoveryListingPageRead)
+async def get_discoveries(
+    service: Annotated[ListingService, Depends(get_listing_service)],
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=24, ge=1, le=100),
+    q: str | None = Query(default=None, max_length=200),
+    category: str | None = Query(default=None, max_length=150),
+    brand: str | None = Query(default=None, max_length=150),
+    retailer_id: UUID | None = None,
+    min_price: Decimal | None = Query(default=None, gt=0),
+    max_price: Decimal | None = Query(default=None, gt=0),
+    in_stock: bool | None = None,
+    sort: str = Query(default="newest", pattern="^(newest|price_asc|price_desc)$"),
+):
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=422,
+            detail="min_price must not exceed max_price",
+        )
+    return await service.get_discoveries(
+        skip=skip,
+        limit=limit,
+        q=q,
+        category=category,
+        brand=brand,
+        retailer_id=retailer_id,
+        min_price=min_price,
+        max_price=max_price,
+        in_stock=in_stock,
+        sort=sort,
+    )
 
 
 @router.get("/product/{product_id}", response_model=list[ListingRead])

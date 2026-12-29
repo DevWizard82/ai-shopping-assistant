@@ -1,51 +1,53 @@
 """UltraPC retailer search tool.
 
 Provides a LangGraph agent tool for searching UltraPC (ultrapc.ma) product
-catalogue.  Wraps the existing ``UltraPCAdapter`` through
-``RetailerIntegrationService``.
+catalogue. Wraps the existing ``UltraPCAdapter`` and persists eligible
+discoveries through ``RetailerIntegrationService`` when a database session
+factory is available.
 
-Permission to automate collection remains UNCONFIRMED.  This tool is an
-experimental, low-volume integration.  See the tool description for the
-disclaimer.
+Permission to automate collection remains UNCONFIRMED. This tool is an
+experimental, low-volume integration.
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from datetime import datetime, timezone
 from uuid import UUID
 
 from pydantic import Field
 
+from app.agents.context import AgentContext
+from app.agents.policies import ToolPolicy
 from app.agents.tools.registry import (
+    ToolErrorCode,
     ToolInput,
     ToolResult,
     ToolSpec,
-    ToolErrorCode,
 )
-from app.agents.context import AgentContext
-from app.agents.policies import ToolPolicy
-from app.services.retailer_integration import (
-    RetailerIntegrationService,
-    RetailerNotFoundError,
-    RetailerAdapterNotConfiguredError,
-)
-from app.integrations.retailer.registry import DEFAULT_ADAPTER_REGISTRY
-from app.domain.ingestion.search import SearchCriteria
+from app.domain.ingestion.fields import FieldStatus
+from app.domain.ingestion.search import SearchCriteria, SearchHit
 from app.domain.normalization.text import NormalizedText
-from datetime import datetime, timezone
+from app.integrations.retailer.registry import DEFAULT_ADAPTER_REGISTRY
+from app.repositories import RetailerRepository
+from app.services.retailer_integration import (
+    MAX_INGESTION_BATCH,
+    RetailerIntegrationService,
+)
 
+logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Tool input model
-# ---------------------------------------------------------------------------
 
 class UltraPCSearchInput(ToolInput):
     """Input for searching UltraPC via the agent."""
 
     retailer_slug: str = Field(
+        default="ultrapc",
         description="Retailer slug to search. Must be 'ultrapc'.",
     )
     query: str = Field(
-        description="Search query text (e.g. 'cooler master', 'ssd 1tb').",
+        description="Search query text (e.g. '1tb nvme ssd', 'cooler master').",
         min_length=1,
         max_length=200,
     )
@@ -54,32 +56,50 @@ class UltraPCSearchInput(ToolInput):
         description="Optional product category filter.",
     )
     limit: int = Field(
-        default=20,
-        description="Maximum number of results to return (1-50).",
+        default=8,
+        description="Maximum number of results to return (1-20).",
         ge=1,
-        le=50,
+        le=20,
     )
 
 
-# ---------------------------------------------------------------------------
-# Tool handler
-# ---------------------------------------------------------------------------
+def _map_hardware_category(category: str | None) -> str:
+    if not category:
+        return "electronics.hardware"
+    low = category.strip().lower()
+    for token, mapped in (
+        ("ssd", "electronics.ssd"),
+        ("nvme", "electronics.ssd"),
+        ("hdd", "electronics.hdd"),
+        ("storage", "electronics.storage"),
+        ("ram", "electronics.ram"),
+        ("memory", "electronics.ram"),
+        ("cpu", "electronics.cpu"),
+        ("processor", "electronics.cpu"),
+        ("gpu", "electronics.gpu"),
+        ("graphics", "electronics.gpu"),
+        ("motherboard", "electronics.motherboard"),
+        ("laptop", "electronics.laptop"),
+        ("desktop", "electronics.desktop"),
+        ("monitor", "electronics.monitor"),
+        ("network", "electronics.networking"),
+        ("peripheral", "electronics.peripherals"),
+    ):
+        if token in low:
+            return mapped
+    return "electronics.hardware"
+
 
 async def _run_ultrapc_search(
     arguments: UltraPCSearchInput,
     context: AgentContext,
 ) -> ToolResult:
-    """Execute the UltraPC search tool.
-
-    Resolves the UltraPC adapter through the existing
-    ``DEFAULT_ADAPTER_REGISTRY`` and returns structured search results.
-    """
+    """Execute the UltraPC search tool and persist eligible discoveries."""
     slug = arguments.retailer_slug.strip().lower()
     query = arguments.query.strip()
     category = arguments.category
-    limit = min(arguments.limit, 50)
+    limit = min(arguments.limit, 20)
 
-    # --- Retailer eligibility ---
     if slug not in DEFAULT_ADAPTER_REGISTRY.adapters:
         return ToolResult.failure(
             "ultrapc_search",
@@ -87,35 +107,46 @@ async def _run_ultrapc_search(
             f"Retailer slug '{slug}' is not registered or available.",
         )
 
-    # --- Category eligibility for UltraPC ---
     if slug == "ultrapc" and category:
         cat_lower = category.lower()
         eligible_keywords = {
-            "computer", "laptop", "pc", "gpu", "cpu", "ram",
-            "storage", "monitor", "peripheral", "accessory",
-            "cooler", "case", "motherboard", "intel", "amd",
+            "computer",
+            "laptop",
+            "desktop",
+            "pc",
+            "gpu",
+            "cpu",
+            "ram",
+            "storage",
+            "ssd",
+            "nvme",
+            "hdd",
+            "monitor",
+            "peripheral",
+            "accessory",
+            "cooler",
+            "case",
+            "motherboard",
+            "network",
+            "intel",
+            "amd",
+            "hardware",
+            "electronics",
         }
-        is_eligible = any(kw in cat_lower for kw in eligible_keywords)
-        if not is_eligible:
+        if not any(kw in cat_lower for kw in eligible_keywords):
             return ToolResult.failure(
                 "ultrapc_search",
                 ToolErrorCode.INVALID_ARGUMENTS,
                 message=(
                     f"UltraPC is not eligible for category '{category}'. "
-                    "UltraPC is a computer hardware retailer and is only eligible "
-                    "for computer, laptop, and peripheral searches."
+                    "UltraPC is a computer hardware retailer."
                 ),
             )
 
-    # --- Execute search via UltraPCAdapter directly ---
-    # Resolve the adapter from the registry (no database retailer lookup needed)
     try:
-        adapter = DEFAULT_ADAPTER_REGISTRY.resolve('ultrapc')
-    except Exception as exc:  # pragma: no cover - defensive
-        import logging
-        logging.getLogger(__name__).warning(
-            "ultrapc_search AdapterResolveError: %s %s", exc, __import__('traceback').format_exc()
-        )
+        adapter = DEFAULT_ADAPTER_REGISTRY.resolve("ultrapc")
+    except Exception as exc:
+        logger.warning("ultrapc_search AdapterResolveError: %s", exc)
         return ToolResult.failure(
             "ultrapc_search",
             ToolErrorCode.INVALID_ARGUMENTS,
@@ -131,113 +162,190 @@ async def _run_ultrapc_search(
             ),
             limit=limit,
         )
-    except Exception as exc:  # pragma: no cover - defensive
-        import logging
-        import traceback as _tb
-        logging.getLogger(__name__).warning(
-            "ultrapc_search AdapterSearchError: %s\n%s", exc, _tb.format_exc()
-        )
+    except Exception as exc:
+        logger.warning("ultrapc_search AdapterSearchError: %s", exc)
         return ToolResult.failure(
             "ultrapc_search",
             ToolErrorCode.EXECUTION_FAILED,
             message=f"UltraPC search failed: {type(exc).__name__}",
         )
 
-    # --- Format results for frontend ---
-    results = []
-    for hit in hits:
-        try:
-            extraction = await adapter.fetch(hit)
-            images = extraction.images
-            image_url = None
-            if images.status.name == "present" and images.value:
-                for url in images.value:
-                    if isinstance(url, str) and (url.startswith("http://") or url.startswith("https://")):
-                        image_url = url
-                        break
+    # Fetch detail pages concurrently (bounded) so the tool stays within timeout.
+    sem = asyncio.Semaphore(4)
 
-            result = {
-                "title": extraction.title.value if extraction.title.status.name == "present" else None,
-                "price": (
+    async def _fetch_one(hit: SearchHit) -> dict[str, object]:
+        async with sem:
+            try:
+                extraction = await adapter.fetch(hit)
+                image_url = None
+                if (
+                    extraction.images.status is FieldStatus.PRESENT
+                    and extraction.images.value
+                ):
+                    for url in extraction.images.value:
+                        if isinstance(url, str) and url.startswith(("http://", "https://")):
+                            image_url = url
+                            break
+
+                price_amount = (
                     float(extraction.price.value.amount)
-                    if extraction.price.status.name == "present" and extraction.price.value.amount is not None
+                    if extraction.price.status is FieldStatus.PRESENT
+                    and extraction.price.value is not None
                     else None
-                ),
-                "currency": (
+                )
+                currency = (
                     extraction.price.value.currency
-                    if extraction.price.status.name == "present" else None
-                ),
-                "image_url": image_url,
-                "retailer_slug": slug,
-                "retailer_identifier": extraction.retailer_sku or hit.retailer_sku or "",
-                "source_url": extraction.source_url,
-                "retrieval_timestamp": (
-                    extraction.observed_at.isoformat() if extraction.observed_at else datetime.now(timezone.utc).isoformat()
-                ),
-                "availability": (
-                    extraction.availability.value
-                    if extraction.availability.status.name == "present" else None
-                ),
-                "condition": None,
-                "field_completeness": {
-                    "title": extraction.title.status.name,
-                    "price": extraction.price.status.name,
-                    "currency": extraction.currency.status.name,
-                    "availability": extraction.availability.status.name,
-                    "image": images.status.name,
-                },
-            }
-            results.append(result)
-        except Exception:
-            results.append({
-                "title": hit.retailer_sku or query[:50],
-                "price": None,
-                "currency": None,
-                "image_url": None,
-                "retailer_slug": slug,
-                "retailer_identifier": hit.retailer_sku or "",
-                "source_url": hit.url,
-                "retrieval_timestamp": datetime.now(timezone.utc).isoformat(),
-                "availability": None,
-                "condition": None,
-                "field_completeness": {
-                    "title": "missing",
-                    "price": "missing",
-                    "currency": "missing",
-                    "availability": "missing",
-                    "image": "missing",
-                },
-            })
+                    if extraction.price.status is FieldStatus.PRESENT
+                    and extraction.price.value is not None
+                    else (
+                        extraction.currency.value
+                        if extraction.currency.status is FieldStatus.PRESENT
+                        else None
+                    )
+                )
+
+                return {
+                    "title": (
+                        extraction.title.value
+                        if extraction.title.status is FieldStatus.PRESENT
+                        else None
+                    ),
+                    "brand": (
+                        extraction.brand.value
+                        if extraction.brand.status is FieldStatus.PRESENT
+                        else None
+                    ),
+                    "price": price_amount,
+                    "currency": currency,
+                    "image_url": image_url,
+                    "retailer_slug": slug,
+                    "retailer_identifier": extraction.retailer_sku or hit.retailer_sku or "",
+                    "source_url": extraction.source_url,
+                    "retrieval_timestamp": (
+                        extraction.observed_at.isoformat()
+                        if extraction.observed_at
+                        else datetime.now(timezone.utc).isoformat()
+                    ),
+                    "availability": (
+                        extraction.availability.value
+                        if extraction.availability.status is FieldStatus.PRESENT
+                        else None
+                    ),
+                    "condition": None,
+                    "specifications": dict(extraction.model_attributes or {}),
+                    "field_completeness": {
+                        "title": extraction.title.status.value,
+                        "price": extraction.price.status.value,
+                        "currency": extraction.currency.status.value,
+                        "availability": extraction.availability.status.value,
+                        "image": extraction.images.status.value,
+                    },
+                }
+            except Exception as exc:
+                logger.warning("ultrapc_search fetch failed for %s: %s", hit.url, exc)
+                return {
+                    "title": hit.retailer_sku or query[:50],
+                    "brand": None,
+                    "price": None,
+                    "currency": None,
+                    "image_url": None,
+                    "retailer_slug": slug,
+                    "retailer_identifier": hit.retailer_sku or "",
+                    "source_url": hit.url,
+                    "retrieval_timestamp": datetime.now(timezone.utc).isoformat(),
+                    "availability": None,
+                    "condition": None,
+                    "specifications": {},
+                    "field_completeness": {
+                        "title": "missing",
+                        "price": "missing",
+                        "currency": "missing",
+                        "availability": "missing",
+                        "image": "missing",
+                    },
+                }
+
+    results = list(await asyncio.gather(*[_fetch_one(hit) for hit in hits]))
+
+    # Persist eligible discoveries via RetailerIntegrationService when DB is available.
+    persisted_by_url: dict[str, dict[str, str | None]] = {}
+    if (
+        hits
+        and context.explicit_retailer_discovery
+        and getattr(context, "session_factory", None) is not None
+    ):
+        try:
+            async with context.session_factory() as db_session:
+                retailers = await RetailerRepository(db_session).get_all(
+                    skip=0, limit=50, active_only=True
+                )
+                retailer = next(
+                    (r for r in retailers if r.adapter_slug == slug),
+                    None,
+                )
+                retailer_id: UUID | None = retailer.id if retailer else None
+
+            if retailer_id is not None:
+                integration = RetailerIntegrationService(
+                    session_factory=context.session_factory,
+                    registry=DEFAULT_ADAPTER_REGISTRY,
+                    cache=context.cache,
+                )
+                batch = await integration.ingest_hits(
+                    retailer_id,
+                    tuple(hits[:MAX_INGESTION_BATCH]),
+                    category=_map_hardware_category(category),
+                )
+                for item in batch.items:
+                    if item.result is not None:
+                        persisted_by_url[item.url] = {
+                            "product_id": (
+                                str(item.result.product_id)
+                                if item.result.product_id
+                                else None
+                            ),
+                            "listing_id": (
+                                str(item.result.listing_id)
+                                if item.result.listing_id
+                                else None
+                            ),
+                        }
+        except Exception as exc:
+            logger.warning(
+                "ultrapc_search ingestion skipped (%s: %s)",
+                type(exc).__name__,
+                exc,
+            )
+
+    for item in results:
+        ids = persisted_by_url.get(str(item.get("source_url", "")))
+        if ids:
+            item["product_id"] = ids["product_id"]
+            item["listing_id"] = ids["listing_id"]
 
     output = {
         "retailer_slug": slug,
         "query": query,
         "category": category,
         "result_count": len(results),
+        "persisted_count": len(persisted_by_url),
         "results": results,
         "execution_timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    return ToolResult.success(
-        "ultrapc_search",
-        output,
-    )
+    return ToolResult.success("ultrapc_search", output)
 
-
-# ---------------------------------------------------------------------------
-# Tool specification
-# ---------------------------------------------------------------------------
 
 _SUFFIX = " — experimental integration. Permission to automate collection is unconfirmed."
 
 _tool_spec = ToolSpec(
     name="ultrapc_search",
     description=(
-        "Search the UltraPC (ultrapc.ma) retailer for product listings. "
-        "UltraPC is a Moroccan tech/PCC hardware retailer.  The search "
-        "is bounded to 5 pages of 32 results each, using AJAX headers to "
-        "receive JSON.  Prices are in Moroccan Dirham (MAD).  Results are "
-        "sorted cheapest-first.\n"
+        "Search the UltraPC (ultrapc.ma) retailer for live product listings. "
+        "UltraPC is a Moroccan computer hardware retailer (SSDs, RAM, CPUs, GPUs, "
+        "laptops, desktops, monitors, peripherals). Prices are in MAD. "
+        "Only results from an explicit retailer-discovery request are persisted; "
+        "ordinary catalogue searches do not trigger ingestion.\n"
         f"{_SUFFIX}"
     ),
     input_model=UltraPCSearchInput,
@@ -245,17 +353,13 @@ _tool_spec = ToolSpec(
     policy=ToolPolicy(
         minimum_role="user",
         owner_scoped=False,
-        mutating=False,
-        requires_confirmation=False,
-        timeout_seconds=20.0,
+        mutating=True,
+        requires_confirmation=True,
+        timeout_seconds=25.0,
         max_calls_per_run=3,
     ),
 )
 
-
-# ---------------------------------------------------------------------------
-# Registry build hook
-# ---------------------------------------------------------------------------
 
 def register_ultrapc_tools(registry) -> None:
     """Register the ``ultrapc_search`` tool on the given ``ToolRegistry``."""

@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -7,12 +8,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cache.keys import (
+    LISTING_DISCOVERY_PREFIX,
+    LISTING_DISCOVERY_TTL_SECONDS,
     LISTING_ITEM_TTL_SECONDS,
     LISTING_LIST_PREFIX,
     LISTING_LIST_TTL_SECONDS,
     LISTING_PRODUCT_TTL_SECONDS,
     LISTING_SEARCH_PREFIX,
     LISTING_SEARCH_TTL_SECONDS,
+    listing_discovery,
     listing_item,
     listing_list,
     listing_product,
@@ -28,7 +32,13 @@ from app.repositories import (
     ProductRepository,
     RetailerRepository,
 )
-from app.schemas.listing import ListingCreate, ListingRead, ListingUpdate
+from app.schemas.listing import (
+    DiscoveryListingPageRead,
+    DiscoveryListingRead,
+    ListingCreate,
+    ListingRead,
+    ListingUpdate,
+)
 from app.services.deal_notification import DealNotificationService
 
 
@@ -142,21 +152,100 @@ class ListingService:
         )
         return items
 
+    async def get_discoveries(
+        self,
+        *,
+        skip: int = 0,
+        limit: int = 20,
+        q: str | None = None,
+        category: str | None = None,
+        brand: str | None = None,
+        retailer_id: UUID | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        in_stock: bool | None = None,
+        sort: str = "newest",
+    ) -> DiscoveryListingPageRead:
+        filters = {
+            "q": q,
+            "category": category,
+            "brand": brand,
+            "retailer_id": retailer_id,
+            "min_price": min_price,
+            "max_price": max_price,
+            "in_stock": in_stock,
+            "sort": sort,
+        }
+        key = listing_discovery(
+            skip=skip,
+            limit=limit,
+            **{
+                **filters,
+                "min_price": str(min_price) if min_price is not None else None,
+                "max_price": str(max_price) if max_price is not None else None,
+            },
+        )
+        cached = await self.cache.get(key)
+        if cached is not None:
+            return DiscoveryListingPageRead.model_validate(cached)
+
+        rows = await self.repository.get_discoveries(
+            skip=skip,
+            limit=limit,
+            **filters,
+        )
+        total = await self.repository.count_discoveries(**filters)
+        page = DiscoveryListingPageRead(
+            items=[
+                DiscoveryListingRead(
+                    id=listing.id,
+                    product_id=listing.product_id,
+                    retailer_id=listing.retailer_id,
+                    title=listing.title,
+                    product_name=product.name if product is not None else None,
+                    brand=listing.brand or (product.brand if product else None),
+                    category=listing.category or (product.category if product else None),
+                    url=listing.url,
+                    image_url=listing.image_url,
+                    price=listing.price,
+                    currency=listing.currency,
+                    availability=listing.availability,
+                    condition=listing.condition,
+                    retailer_name=retailer.name,
+                    last_checked_at=listing.last_checked_at,
+                    created_at=listing.created_at,
+                )
+                for listing, product, retailer in rows
+            ],
+            total=total,
+            skip=skip,
+            limit=limit,
+        )
+        await self.cache.set(
+            key,
+            page.model_dump(mode="json"),
+            ttl=LISTING_DISCOVERY_TTL_SECONDS,
+        )
+        return page
+
     async def _invalidate_listing_caches(
         self,
         *,
         listing_id: UUID | None = None,
-        product_ids: Iterable[UUID] = (),
+        product_ids: Iterable[UUID | None] = (),
     ) -> None:
         keys = [listing_item(listing_id)] if listing_id is not None else []
         keys.extend(
-            listing_product(product_id) for product_id in dict.fromkeys(product_ids)
+            listing_product(product_id)
+            for product_id in dict.fromkeys(product_ids)
+            if product_id is not None
         )
 
         if keys:
             await self.cache.delete(*keys)
         await self.cache.delete_prefix(LISTING_LIST_PREFIX)
         await self.cache.delete_prefix(LISTING_SEARCH_PREFIX)
+        await self.cache.delete_prefix(LISTING_DISCOVERY_PREFIX)
 
     async def create_listing(self, data: ListingCreate) -> ProductListing:
         try:

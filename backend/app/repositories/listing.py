@@ -1,9 +1,11 @@
 from uuid import UUID
 
+from decimal import Decimal
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ProductListing, Retailer
+from app.models import Product, ProductListing, Retailer
 from app.schemas.listing import ListingCreate, ListingUpdate
 
 
@@ -57,6 +59,94 @@ class ListingRepository:
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    def _discovery_statement(
+        self,
+        *,
+        q: str | None = None,
+        category: str | None = None,
+        brand: str | None = None,
+        retailer_id: UUID | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        in_stock: bool | None = None,
+        sort: str = "newest",
+    ):
+        statement = (
+            select(ProductListing, Product, Retailer)
+            .join(Retailer, Retailer.id == ProductListing.retailer_id)
+            .outerjoin(Product, Product.id == ProductListing.product_id)
+            .where(Retailer.is_active.is_(True))
+        )
+        if q:
+            term = f"%{q.strip()}%"
+            statement = statement.where(
+                or_(
+                    ProductListing.title.ilike(term),
+                    ProductListing.brand.ilike(term),
+                    ProductListing.category.ilike(term),
+                    Product.name.ilike(term),
+                    Product.brand.ilike(term),
+                    Retailer.name.ilike(term),
+                )
+            )
+        if category:
+            statement = statement.where(
+                func.lower(func.coalesce(ProductListing.category, Product.category))
+                == category.strip().lower()
+            )
+        if brand:
+            statement = statement.where(
+                func.lower(func.coalesce(ProductListing.brand, Product.brand))
+                == brand.strip().lower()
+            )
+        if retailer_id is not None:
+            statement = statement.where(ProductListing.retailer_id == retailer_id)
+        if min_price is not None:
+            statement = statement.where(ProductListing.price >= min_price)
+        if max_price is not None:
+            statement = statement.where(ProductListing.price <= max_price)
+        if in_stock is True:
+            statement = statement.where(
+                or_(
+                    func.lower(ProductListing.availability) == "in_stock",
+                    ProductListing.availability.ilike("%instock%"),
+                )
+            )
+        elif in_stock is False:
+            statement = statement.where(
+                func.lower(ProductListing.availability) != "in_stock",
+                ~ProductListing.availability.ilike("%instock%"),
+            )
+
+        if sort == "price_asc":
+            statement = statement.order_by(
+                ProductListing.price.asc(), ProductListing.id.asc()
+            )
+        elif sort == "price_desc":
+            statement = statement.order_by(
+                ProductListing.price.desc(), ProductListing.id.asc()
+            )
+        else:
+            statement = statement.order_by(
+                ProductListing.created_at.desc(), ProductListing.id.desc()
+            )
+        return statement
+
+    async def get_discoveries(
+        self,
+        *,
+        skip: int = 0,
+        limit: int = 20,
+        **filters,
+    ) -> list[tuple[ProductListing, Product | None, Retailer]]:
+        statement = self._discovery_statement(**filters).offset(skip).limit(limit)
+        rows = (await self.session.execute(statement)).all()
+        return [(row[0], row[1], row[2]) for row in rows]
+
+    async def count_discoveries(self, **filters) -> int:
+        statement = self._discovery_statement(**filters).order_by(None).subquery()
+        return await self.session.scalar(select(func.count()).select_from(statement))
 
     async def search(
         self,

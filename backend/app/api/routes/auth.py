@@ -1,19 +1,24 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
+    AUTH_COOKIE_NAME,
     CacheDep,
     CurrentUser,
+    bearer_scheme,
     get_db,
     get_google_verifier,
 )
 from app.cache.keys import google_auth_rate_limit
 from app.core.config import settings
-from app.core.exceptions import RateLimitError
-from app.core.security import create_access_token, hash_requester_ip
+from app.core.exceptions import RateLimitError, UnauthorizedError
+from app.core.security import create_access_token, decode_access_token, hash_requester_ip
+from app.repositories import UserRepository
 from app.schemas.auth import (
+    AuthSessionResponse,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     GoogleAuthRequest,
@@ -52,19 +57,47 @@ async def register(
     return await service.register(data)
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=settings.environment == "production",
+        max_age=settings.access_token_expire_minutes * 60,
+        path="/",
+    )
+
+
+def _clear_auth_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        path="/",
+        samesite="lax",
+        httponly=True,
+        secure=settings.environment == "production",
+    )
+
+
 @router.post("/login", response_model=Token)
 async def login(
     data: LoginRequest,
+    request: Request,
+    response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     user = await service.authenticate(data.email, data.password)
-    return Token(access_token=create_access_token(user.id, role=user.role))
+    token = create_access_token(user.id, role=user.role)
+    if request.headers.get("x-auth-cookie") == "1":
+        _set_auth_cookie(response, token)
+    return Token(access_token=token)
 
 
 @router.post("/google", response_model=Token)
 async def google_login(
     data: GoogleAuthRequest,
     request: Request,
+    response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     verifier: Annotated[GoogleTokenVerifier, Depends(get_google_verifier)],
     cache: CacheDep,
@@ -83,12 +116,55 @@ async def google_login(
 
     identity = await verifier.verify(data.id_token, data.nonce)
     user = await service.login_with_google(identity)
-    return Token(access_token=create_access_token(user.id, role=user.role))
+    token = create_access_token(user.id, role=user.role)
+    if request.headers.get("x-auth-cookie") == "1":
+        _set_auth_cookie(response, token)
+    return Token(access_token=token)
+
+
+@router.post("/logout", status_code=status.HTTP_200_OK)
+async def logout(response: Response):
+    _clear_auth_cookie(response)
+    return {"message": "Signed out"}
 
 
 @router.get("/me", response_model=UserRead)
 async def get_me(current_user: CurrentUser):
     return current_user
+
+
+@router.get("/session", response_model=AuthSessionResponse)
+async def get_session_status(
+    request: Request,
+    response: Response,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(bearer_scheme),
+    ],
+    session: Annotated[AsyncSession, Depends(get_db)],
+):
+    raw_token = (
+        credentials.credentials
+        if credentials and credentials.credentials
+        else request.cookies.get(AUTH_COOKIE_NAME)
+    )
+    if not raw_token:
+        return AuthSessionResponse(authenticated=False, user=None)
+
+    try:
+        user_id = decode_access_token(raw_token)
+    except UnauthorizedError:
+        if request.cookies.get(AUTH_COOKIE_NAME):
+            _clear_auth_cookie(response)
+        return AuthSessionResponse(authenticated=False, user=None)
+
+    user = await UserRepository(session).get_by_id(user_id)
+    if user is None or not user.is_active:
+        if request.cookies.get(AUTH_COOKIE_NAME):
+            _clear_auth_cookie(response)
+        return AuthSessionResponse(authenticated=False, user=None)
+
+    return AuthSessionResponse(authenticated=True, user=UserRead.model_validate(user))
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)

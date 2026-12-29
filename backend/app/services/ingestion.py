@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.cache.keys import (
+    LISTING_DISCOVERY_PREFIX,
     LISTING_LIST_PREFIX,
     LISTING_SEARCH_PREFIX,
     PRODUCT_LIST_PREFIX,
@@ -85,6 +86,15 @@ class IngestionResult:
 
 def _is_present(field) -> bool:
     return field.status is FieldStatus.PRESENT
+
+
+def _extract_primary_image_url(extraction: RetailerExtraction) -> str | None:
+    if not _is_present(extraction.images) or not extraction.images.value:
+        return None
+    for url in extraction.images.value:
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            return url[:2048]
+    return None
 
 
 def _observation_status(extraction: RetailerExtraction) -> str:
@@ -489,6 +499,7 @@ class IngestionService:
         sku: str | None,
         url_key: str,
         observation_id: UUID,
+        category: str,
     ) -> ProductListing:
         price = extraction.price.value
         values = {
@@ -500,8 +511,13 @@ class IngestionService:
                 if _is_present(extraction.title)
                 else "Unknown product"
             ),
+            "brand": (
+                extraction.brand.value if _is_present(extraction.brand) else None
+            ),
+            "category": category,
             "url": extraction.source_url,
             "url_key": url_key,
+            "image_url": _extract_primary_image_url(extraction),
             "price": price.amount,
             "currency": price.currency,
             "availability": (
@@ -596,7 +612,7 @@ class IngestionService:
 
         if listing is not None:
             product = await session.get(Product, listing.product_id)
-            if product is None:
+            if listing.product_id is not None and product is None:
                 return listing, None, "needs_review", "listing product is missing", None
             if url_listing is not None and url_listing.id != listing.id:
                 return (
@@ -609,11 +625,12 @@ class IngestionService:
             if listing.url_key != url_key or listing.url != extraction.source_url:
                 listing.url = extraction.source_url
                 listing.url_key = url_key
+            self._update_listing_metadata(listing, extraction, category)
             return listing, product, "attached", "matched by retailer SKU", None
 
         if url_listing is not None:
             product = await session.get(Product, url_listing.product_id)
-            if product is None:
+            if url_listing.product_id is not None and product is None:
                 return (
                     url_listing,
                     None,
@@ -665,6 +682,7 @@ class IngestionService:
                             None,
                         )
                     await session.refresh(url_listing)
+                    self._update_listing_metadata(url_listing, extraction, category)
             return url_listing, product, "attached", "matched by URL identity", None
 
         price_field = extraction.price
@@ -684,8 +702,22 @@ class IngestionService:
                 sku,
                 url_key,
                 observation_id,
+                category,
             )
             if listing.product_id != candidate_product.id:
+                if listing.product_id is None:
+                    candidate_summary["candidate_decision"] = (
+                        CandidateDecision.NEEDS_REVIEW.value
+                    )
+                    candidate_summary["matched_product_id"] = None
+                    candidate_summary["reason"] = "listing_identity_is_unassociated"
+                    return (
+                        listing,
+                        None,
+                        "needs_review",
+                        "listing identity belongs to an unassociated retailer listing",
+                        candidate_summary,
+                    )
                 owner = await session.get(Product, listing.product_id)
                 if owner is None:
                     raise RuntimeError(
@@ -720,22 +752,8 @@ class IngestionService:
         ):
             outcome = "needs_review"
 
-        product = Product(
-            name=(
-                extraction.title.value
-                if _is_present(extraction.title)
-                else "Unknown product"
-            ),
-            brand=(extraction.brand.value if _is_present(extraction.brand) else None),
-            category=category,
-            attributes=self._product_attributes(extraction),
-            status="provisional",
-        )
-        session.add(product)
-        await session.flush()
-
         values = {
-            "product_id": product.id,
+            "product_id": None,
             "retailer_id": retailer_id,
             "external_id": sku,
             "title": (
@@ -743,8 +761,13 @@ class IngestionService:
                 if _is_present(extraction.title)
                 else "Unknown product"
             ),
+            "brand": (
+                extraction.brand.value if _is_present(extraction.brand) else None
+            ),
+            "category": category,
             "url": extraction.source_url,
             "url_key": url_key,
+            "image_url": _extract_primary_image_url(extraction),
             "price": price_field.value.amount,
             "currency": price_field.value.currency,
             "availability": (
@@ -761,14 +784,15 @@ class IngestionService:
             .returning(ProductListing.id)
         )
         if listing_id is None:
-            await session.delete(product)
-            await session.flush()
-
             winner = await self._find_listing(session, retailer_id, sku, url_key)
             if winner is None:
                 raise RuntimeError("listing identity race could not be resolved")
 
-            product = await session.get(Product, winner.product_id)
+            product = (
+                await session.get(Product, winner.product_id)
+                if winner.product_id is not None
+                else None
+            )
             return (
                 winner,
                 product,
@@ -783,11 +807,23 @@ class IngestionService:
         )
         return (
             listing,
-            product,
+            None,
             outcome,
             "no existing product could be safely attached",
             candidate_summary,
         )
+
+    @staticmethod
+    def _update_listing_metadata(
+        listing: ProductListing,
+        extraction: RetailerExtraction,
+        category: str,
+    ) -> None:
+        if _is_present(extraction.title):
+            listing.title = extraction.title.value
+        if _is_present(extraction.brand):
+            listing.brand = extraction.brand.value
+        listing.category = category
 
     def _product_attributes(self, extraction: RetailerExtraction) -> dict:
         attributes: dict[str, object] = {}
@@ -823,6 +859,9 @@ class IngestionService:
     ) -> None:
         if _is_present(extraction.availability):
             listing.availability = extraction.availability.value
+        image_url = _extract_primary_image_url(extraction)
+        if image_url is not None:
+            listing.image_url = image_url
         listing.last_checked_at = extraction.observed_at
 
         price_field = extraction.price
@@ -881,6 +920,7 @@ class IngestionService:
             await self.cache.delete(listing_item(listing_id))
             await self.cache.delete_prefix(LISTING_LIST_PREFIX)
             await self.cache.delete_prefix(LISTING_SEARCH_PREFIX)
+            await self.cache.delete_prefix(LISTING_DISCOVERY_PREFIX)
             if product_id is not None:
                 await self.cache.delete(listing_product(product_id))
         if product_id is not None:

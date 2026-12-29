@@ -100,11 +100,10 @@ export function ProductCard({
           { backgroundColor: theme.surfaceSubtle },
         ]}
       >
-        {hasValidImage ? (
+        {hasValidImage && imageUrl ? (
           <Image
-            style={styles.productImage}
+            style={[styles.productImage, { backgroundColor: theme.surfaceSubtle }]}
             source={{ uri: imageUrl }}
-            placeholderStyle={{ backgroundColor: theme.surfaceSubtle }}
             contentFit="cover"
           />
         ) : (

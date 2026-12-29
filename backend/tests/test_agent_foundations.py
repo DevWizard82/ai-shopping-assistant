@@ -183,6 +183,39 @@ async def test_valid_invocation_returns_success_envelope(
     assert result.untrusted_content is True
 
 
+async def test_handler_result_envelope_is_not_nested(session_factory):
+    expected = ToolResult.success("search", {"items": ["ssd"]})
+    registry = ToolRegistry()
+    registry.register(
+        _spec(handler=lambda args, ctx: asyncio.sleep(0, result=expected))
+    )
+
+    result = await registry.execute(
+        "search", {"query": "ssd"}, _context(session_factory)
+    )
+
+    assert result is expected
+    assert result.data == {"items": ["ssd"]}
+
+
+async def test_handler_failure_envelope_is_not_nested(session_factory):
+    expected = ToolResult.failure(
+        "search", ToolErrorCode.INVALID_ARGUMENTS, "invalid search"
+    )
+    registry = ToolRegistry()
+    registry.register(
+        _spec(handler=lambda args, ctx: asyncio.sleep(0, result=expected))
+    )
+
+    result = await registry.execute(
+        "search", {"query": "ssd"}, _context(session_factory)
+    )
+
+    assert result is expected
+    assert result.ok is False
+    assert result.error.code is ToolErrorCode.INVALID_ARGUMENTS
+
+
 async def test_invalid_and_extra_arguments_are_rejected(session_factory):
     registry = ToolRegistry()
     registry.register(_spec())

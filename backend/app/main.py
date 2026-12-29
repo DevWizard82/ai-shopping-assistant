@@ -38,24 +38,58 @@ logger = logging.getLogger(__name__)
 CACHE_STARTUP_TIMEOUT_SECONDS = 2.0
 
 
-async def get_redis() -> Redis | None:
-    """Get or create the shared Redis client."""
-    return create_redis_client(settings)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: initialize cache with Redis if available
-    redis = await get_redis()
-    if redis:
-        cache = RedisCache(client=redis)
+    redis: Redis | None = None
+    try:
+        redis = create_redis_client(settings)
+    except Exception as exc:
+        logger.warning(
+            "Redis client creation failed (%s); falling back to NullCache",
+            type(exc).__name__,
+        )
+        redis = None
+
+    if redis is not None:
+        try:
+            await asyncio.wait_for(
+                redis.ping(),
+                timeout=CACHE_STARTUP_TIMEOUT_SECONDS,
+            )
+            app.state.cache = RedisCache(
+                client=redis,
+                prefix=settings.cache_key_prefix,
+                default_ttl=settings.cache_default_ttl_seconds,
+            )
+        except (RedisError, OSError, TimeoutError, asyncio.TimeoutError) as exc:
+            logger.warning(
+                "Redis unavailable at startup (%s); falling back to NullCache",
+                type(exc).__name__,
+            )
+            try:
+                await redis.aclose()
+            except Exception as close_exc:
+                logger.warning(
+                    "Failed to close unreachable Redis client (%s)",
+                    type(close_exc).__name__,
+                )
+            redis = None
+            app.state.cache = NullCache()
     else:
-        cache = NullCache()
-    app.state.cache = cache
-    yield
-    # Shutdown: close cache
-    if hasattr(app.state, "cache"):
-        await app.state.cache.aclose()
+        app.state.cache = NullCache()
+
+    try:
+        yield
+    finally:
+        if redis is not None:
+            try:
+                await redis.aclose()
+            except Exception as exc:
+                logger.warning(
+                    "Failed to close Redis client during shutdown (%s)",
+                    type(exc).__name__,
+                )
+        await engine.dispose()
 
 
 app = FastAPI(
@@ -64,9 +98,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+cors_origins = list(
+    dict.fromkeys(
+        [
+            settings.frontend_url.rstrip("/"),
+            "http://localhost:8081",
+            "http://127.0.0.1:8081",
+            "http://localhost:19006",
+            "http://localhost:3000",
+        ]
+    )
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

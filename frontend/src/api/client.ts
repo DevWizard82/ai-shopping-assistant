@@ -81,6 +81,10 @@ export function getApiBaseUrl(): string {
   return currentBaseUrl;
 }
 
+export function getApiToken(): string | null {
+  return currentToken;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
@@ -106,7 +110,7 @@ export async function apiRequest<T>(
   }
 
   const requestOrigin = apiOrigin(cleanBase);
-  if (token && currentTokenOrigin !== requestOrigin) {
+  if ((token || currentTokenOrigin) && currentTokenOrigin !== requestOrigin) {
     throw new ApiError(
       'API origin changed; sign in again before sending authenticated requests.',
       0,
@@ -116,6 +120,10 @@ export async function apiRequest<T>(
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
+
+  if (Platform.OS === 'web' && (cleanPath === '/auth/login' || cleanPath === '/auth/google')) {
+    headers['X-Auth-Cookie'] = '1';
+  }
 
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -130,6 +138,7 @@ export async function apiRequest<T>(
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: Platform.OS === 'web' ? 'include' : undefined,
       // Never follow a redirect with an Authorization header attached.
       // React Native may ignore this option; a 3xx is then rejected below.
       redirect: 'error',
@@ -170,7 +179,12 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    if (response.status === 401 && token && unauthorizedHandler) {
+    if (
+      response.status === 401 &&
+      !cleanPath.startsWith('/auth/') &&
+      (token || currentTokenOrigin) &&
+      unauthorizedHandler
+    ) {
       unauthorizedHandler();
     }
     throw new ApiError(

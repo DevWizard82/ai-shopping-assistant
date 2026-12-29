@@ -1,8 +1,9 @@
 # Retailer ingestion
 
 Status: **Implemented** for the adapter contracts, persistence, leases,
-ingestion orchestration and API (A2.7). The production adapter registry is
-empty and no real retailer adapter exists.
+ingestion orchestration and API (A2.7). The default adapter registry includes
+the experimental UltraPC adapter; permission to automate collection remains
+unconfirmed.
 
 - [Architecture](#architecture)
 - [Execution flow](#execution-flow)
@@ -51,8 +52,11 @@ processing of the same observation is deduplicated.
   async `search(criteria, *, limit)` and async `fetch(hit)`. Adapters do I/O and
   source-specific parsing only.
 - **`AdapterRegistry`** (`registry.py`): immutable slug-to-adapter mapping,
-  populated in application code. The production registry is empty.
+  populated in application code. The default registry includes UltraPC.
 - **`Retailer.adapter_slug`**: persisted association; clients never supply it.
+- The database migration seeds an active UltraPC retailer only when neither an
+  `ultrapc` adapter mapping nor an UltraPC-named retailer already exists. An
+  existing disabled retailer is left disabled.
 - **`RetailerIntegrationService`**: resolves the retailer and adapter, runs
   search, or fetches selected hits and hands each extraction to ingestion.
 - **`IngestionService`**: writes observations, claims attempts under leases,
@@ -287,8 +291,8 @@ saga stage is introduced.
 
 ## Production limitations
 
-- The production adapter registry is **empty**; no real retailer adapter is
-  registered.
+- UltraPC is registered as an experimental adapter; permission to automate
+  collection remains **unconfirmed**.
 - Search and ingestion require a supported configured adapter on the retailer.
 - There is no background queue, worker or scheduler; ingestion is synchronous
   and capped at 10 unique hits per request.

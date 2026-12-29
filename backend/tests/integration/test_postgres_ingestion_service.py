@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from app.domain.ingestion.extraction import RetailerExtraction
 from app.domain.ingestion.fields import FieldExtraction
 from app.domain.money import Money
+from app.cache.keys import LISTING_DISCOVERY_PREFIX
 from app.models import (
     IngestionAttempt,
     ListingIngestionDecision,
@@ -154,19 +155,17 @@ async def test_new_listing_ingestion(session_factory):
 
     assert result.decision == "provisional"
     assert result.listing_id is not None
-    assert result.product_id is not None
-    assert result.normalized is True
+    assert result.product_id is None
+    assert result.normalized is False
     assert result.status == "succeeded"
 
     listings = await _listings(session_factory)
     assert len(listings) == 1
-    assert listings[0].product_id == result.product_id
+    assert listings[0].product_id is None
     assert listings[0].price == Decimal("100.00")
     assert listings[0].currency == "MAD"
 
-    async with session_factory() as session:
-        product = await session.get(Product, result.product_id)
-    assert product.status == "provisional"
+    assert await _count(session_factory, Product) == 0
 
 
 async def test_existing_sku_identity_and_url_change(session_factory):
@@ -323,10 +322,20 @@ async def test_price_history_only_on_change_and_currency_preserved(session_facto
     assert all(row.source_kind == "retailer_ingestion" for row in rows)
     assert all(row.retailer_observation_id is not None for row in rows)
     assert all(row.listing_reference == row.listing_id for row in rows)
-    assert all(row.product_id is not None for row in rows)
+    assert all(row.product_id is None for row in rows)
     assert all(row.retailer_id is not None for row in rows)
     assert all(row.listing_title for row in rows)
     assert all(row.retailer_name for row in rows)
+
+
+async def test_ingestion_invalidates_discovery_cache(session_factory):
+    retailer_id = await _retailer(session_factory)
+    cache = RecordingCache()
+    service = IngestionService(session_factory, cache)
+
+    await _ingest(service, retailer_id, extraction())
+
+    assert ("delete_prefix", LISTING_DISCOVERY_PREFIX) in cache.calls
 
 
 # --- Idempotency and concurrency -----------------------------------------

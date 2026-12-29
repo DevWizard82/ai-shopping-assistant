@@ -19,11 +19,6 @@ import {
 import { Fonts, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  getDemoDealNotifications,
-  markDemoDealNotificationsRead,
-  type DemoDealNotification,
-} from '@/lib/demo-deal-notifications';
 import { formatMoney, formatShortDate, toNumber } from '@/lib/format';
 
 function discountPercent(item: DealNotificationRead): number {
@@ -36,12 +31,11 @@ function discountPercent(item: DealNotificationRead): number {
 export default function NotificationsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { isAuthenticated, userId } = useApp();
-  const [items, setItems] = useState<
-    (DealNotificationRead | DemoDealNotification)[]
-  >([]);
+  const { isAuthenticated } = useApp();
+  const [items, setItems] = useState<DealNotificationRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [markingRead, setMarkingRead] = useState(false);
+  const [markingItemId, setMarkingItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadNotifications = useCallback(async () => {
@@ -53,20 +47,16 @@ export default function NotificationsScreen() {
 
     setLoading(true);
     setError(null);
-    const demoItems = userId ? getDemoDealNotifications(userId) : [];
     try {
       const result = await notificationsApi.deals();
-      setItems([
-        ...demoItems,
-        ...result.items,
-      ]);
+      setItems(result.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load deal alerts.');
-      setItems(demoItems);
+      setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, userId]);
+  }, [isAuthenticated]);
 
   const markAllRead = async () => {
     if (!isAuthenticated || markingRead) return;
@@ -74,7 +64,6 @@ export default function NotificationsScreen() {
     setError(null);
     try {
       await notificationsApi.markDealsRead();
-      if (userId) markDemoDealNotificationsRead(userId);
       setItems((current) =>
         current.map((item) => ({ ...item, is_read: true })),
       );
@@ -86,6 +75,28 @@ export default function NotificationsScreen() {
       );
     } finally {
       setMarkingRead(false);
+    }
+  };
+
+  const markOneRead = async (notificationId: string) => {
+    if (!isAuthenticated || markingItemId) return;
+    setMarkingItemId(notificationId);
+    setError(null);
+    try {
+      await notificationsApi.markDealRead(notificationId);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === notificationId ? { ...item, is_read: true } : item,
+        ),
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not mark deal alert as read.',
+      );
+    } finally {
+      setMarkingItemId(null);
     }
   };
 
@@ -173,12 +184,18 @@ export default function NotificationsScreen() {
                     <View style={styles.footer}>
                       <Text style={[styles.date, { color: theme.inkSecondary }]}>
                         {formatShortDate(item.created_at)}
+                        {item.is_read ? ' · Read' : ' · Unread'}
                       </Text>
-                      {'is_demo' in item && item.is_demo ? (
-                        <Text style={[styles.offerLinkText, { color: theme.primary }]}>
-                          Local demo alert
-                        </Text>
-                      ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        {!item.is_read ? (
+                          <Button
+                            label="Mark read"
+                            size="sm"
+                            variant="ghost"
+                            loading={markingItemId === item.id}
+                            onPress={() => void markOneRead(item.id)}
+                          />
+                        ) : null}
                         <Pressable
                           accessibilityRole="link"
                           accessibilityLabel={`Open offer for ${item.product_name}`}
@@ -192,7 +209,7 @@ export default function NotificationsScreen() {
                           </Text>
                           <ExternalLink size={14} color={theme.primary} />
                         </Pressable>
-                      )}
+                      </View>
                     </View>
                   </Card>
                 );

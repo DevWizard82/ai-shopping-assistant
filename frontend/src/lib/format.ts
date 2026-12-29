@@ -42,3 +42,14 @@ export function formatRelativePercent(
   if (pct < 0) return { label: `-${rounded}%`, direction: 'down' };
   return { label: `+${rounded}%`, direction: 'up' };
 }
+
+export function formatAvailability(availability: string | null | undefined): string {
+  if (!availability) return 'Unknown';
+  const low = availability.trim().toLowerCase();
+  if (!low || low === 'unknown') return 'Unknown';
+  if (low.includes('instock') || low === 'in_stock') return 'In stock';
+  if (low.includes('outofstock') || low === 'out_of_stock') return 'Out of stock';
+  if (low.includes('preorder') || low === 'pre_order') return 'Pre-order';
+  if (low.includes('limited')) return 'Limited stock';
+  return availability.replace(/^https?:\/\/schema\.org\//i, '').replace(/_/g, ' ');
+}

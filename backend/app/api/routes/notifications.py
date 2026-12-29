@@ -1,9 +1,11 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import CurrentUser, get_db
+from app.core.exceptions import NotFoundError
 from app.schemas.deal_notification import (
     DealNotificationListRead,
     DealNotificationMarkReadRead,
@@ -50,3 +52,20 @@ async def mark_deal_notifications_read(
     ],
 ):
     return {"updated_count": await service.mark_all_read(current_user.id)}
+
+
+@router.patch(
+    "/deals/{notification_id}/read",
+    response_model=DealNotificationMarkReadRead,
+)
+async def mark_deal_notification_read(
+    notification_id: UUID,
+    current_user: CurrentUser,
+    service: Annotated[
+        DealNotificationService, Depends(get_deal_notification_service)
+    ],
+):
+    updated_count = await service.mark_one_read(notification_id, current_user.id)
+    if updated_count == 0:
+        raise NotFoundError("Deal notification not found")
+    return {"updated_count": updated_count}

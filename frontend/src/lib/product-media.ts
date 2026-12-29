@@ -39,7 +39,11 @@ export function getCategoryImage(category: string): ImageSource {
 
 export function getProductImage(
   product?: Pick<ProductRead, 'name' | 'category' | 'brand'> | null,
+  imageUrl?: string | null,
 ): ImageSource {
+  if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+    return { uri: imageUrl };
+  }
   if (!product) return PROD_HEADPHONES_IMG;
   const hay =
     `${product.name} ${product.category ?? ''} ${product.brand ?? ''}`.toLowerCase();

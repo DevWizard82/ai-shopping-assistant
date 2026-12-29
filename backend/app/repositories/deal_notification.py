@@ -65,3 +65,19 @@ class DealNotificationRepository:
             .values(is_read=True, read_at=read_at)
         )
         return int(result.rowcount or 0)
+
+    async def mark_one_read(
+        self,
+        notification_id: UUID,
+        user_id: UUID,
+        read_at: datetime,
+    ) -> int:
+        result = await self.session.execute(
+            update(DealNotification)
+            .where(
+                DealNotification.id == notification_id,
+                DealNotification.user_id == user_id,
+            )
+            .values(is_read=True, read_at=read_at)
+        )
+        return int(result.rowcount or 0)

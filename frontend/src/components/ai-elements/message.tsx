@@ -1,10 +1,11 @@
-import { Sparkles, User } from 'lucide-react-native';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Sparkles, User } from "lucide-react-native";
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
 
-import { Badge } from '@/components/ui/basic';
-import { Fonts, Radii, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Badge } from "@/components/ui/basic";
+import { MarkdownText } from "@/components/ui/markdown-text";
+import { Fonts, Radii, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 
 export function UserMessage({
   text,
@@ -18,11 +19,7 @@ export function UserMessage({
   const theme = useTheme();
   return (
     <View style={styles.userRow}>
-      <View
-        style={[
-          styles.userBubble,
-          { backgroundColor: theme.ctaBg },
-        ]}>
+      <View style={[styles.userBubble, { backgroundColor: theme.ctaBg }]}>
         <Text style={[styles.userText, { color: theme.ctaText }]}>{text}</Text>
         {budgetLabel || timestamp ? (
           <View style={styles.userMetaRow}>
@@ -31,7 +28,8 @@ export function UserMessage({
                 style={[
                   styles.userMeta,
                   { color: theme.ctaText, opacity: 0.85 },
-                ]}>
+                ]}
+              >
                 {budgetLabel}
               </Text>
             ) : null}
@@ -40,7 +38,8 @@ export function UserMessage({
                 style={[
                   styles.userMeta,
                   { color: theme.ctaText, opacity: 0.7 },
-                ]}>
+                ]}
+              >
                 {timestamp}
               </Text>
             ) : null}
@@ -51,7 +50,8 @@ export function UserMessage({
         style={[
           styles.avatar,
           { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
-        ]}>
+        ]}
+      >
         <User size={14} color={theme.inkSecondary} strokeWidth={1.9} />
       </View>
     </View>
@@ -74,7 +74,8 @@ export function AssistantMessage({
         style={[
           styles.avatar,
           { backgroundColor: theme.ctaBg, borderColor: theme.ctaBg },
-        ]}>
+        ]}
+      >
         <Sparkles size={14} color={theme.ctaText} strokeWidth={2} />
       </View>
       <View
@@ -84,7 +85,8 @@ export function AssistantMessage({
             backgroundColor: theme.surface,
             borderColor: theme.borderLight,
           },
-        ]}>
+        ]}
+      >
         <View style={styles.assistantHeader}>
           <Text style={[styles.assistantName, { color: theme.ink }]}>
             ShopAI
@@ -107,13 +109,13 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   userRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'flex-end',
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "flex-end",
     gap: 8,
   },
   userBubble: {
-    maxWidth: '84%',
+    maxWidth: "84%",
     borderRadius: 20,
     borderBottomRightRadius: 6,
     paddingHorizontal: 15,
@@ -123,22 +125,22 @@ const styles = StyleSheet.create({
   userText: {
     fontSize: 14.5,
     lineHeight: 20,
-    fontWeight: '500',
+    fontWeight: "500",
     fontFamily: Fonts.sans,
   },
   userMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
-    alignItems: 'center',
+    alignItems: "center",
   },
   userMeta: {
     fontSize: 11.5,
     fontFamily: Fonts.sans,
   },
   assistantRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: 8,
   },
   avatar: {
@@ -146,8 +148,8 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 999,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginTop: 2,
   },
   assistantCard: {
@@ -160,15 +162,15 @@ const styles = StyleSheet.create({
     gap: 11,
   },
   assistantHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
   assistantName: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontWeight: "700",
     fontFamily: Fonts.sans,
   },
   assistantText: {

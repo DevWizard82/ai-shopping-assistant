@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.cache.service import CacheService, NullCache
 from app.core.roles import UserRole
 
 
@@ -28,6 +29,8 @@ class AgentContext:
     run_id: UUID
     request_id: str
     session_factory: async_sessionmaker[AsyncSession]
+    cache: CacheService = field(default_factory=NullCache)
+    explicit_retailer_discovery: bool = False
     clock: Callable[[], datetime] = field(default=_utc_now)
 
     def __post_init__(self) -> None:
@@ -41,6 +44,8 @@ class AgentContext:
             raise ValueError("request_id must be a non-empty string")
         if not callable(self.clock):
             raise TypeError("clock must be callable")
+        if not isinstance(self.explicit_retailer_discovery, bool):
+            raise TypeError("explicit_retailer_discovery must be a bool")
         try:
             role = UserRole(self.role)
         except ValueError as exc:
