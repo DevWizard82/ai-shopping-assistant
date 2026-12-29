@@ -61,11 +61,6 @@ _PRODUCT_BUDGET_CUE = re.compile(
     r"budget|price\s+range|mad|dhs?)\b",
     re.IGNORECASE,
 )
-_PRODUCT_BUDGET_CUE = re.compile(
-    r"\\b(?:under|below|less\\s+than|up\\s+to|at\\s+most|maximum|max|"
-    r"budget|price\\s+range|mad|dhs?)\\b",
-    re.IGNORECASE,
-)
 
 
 def _requests_product_discovery(query: str) -> bool:
