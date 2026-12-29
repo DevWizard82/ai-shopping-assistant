@@ -251,10 +251,10 @@ async def _create_catalogue_product(
         return product.id
 
 
-async def _create_api_run(client, headers) -> tuple[str, str]:
+async def _create_api_run(client, headers, *, query="find a phone") -> tuple[str, str]:
     session_response = await client.post(
         "/api/v1/shopping-sessions/",
-        json={"query": "find a phone"},
+        json={"query": query},
         headers=headers,
     )
     assert session_response.status_code == 201, session_response.text
@@ -1436,7 +1436,7 @@ async def test_execute_endpoint_duplicate_returns_conflict(
     client, session_factory, user_a
 ):
     _, headers = user_a
-    _, run_id = await _create_api_run(client, headers)
+    _, run_id = await _create_api_run(client, headers, query="hello")
     llm = ScriptedLlm([LlmResponse(content="First answer", model_name="fake-model")])
     _enable_agent_dependencies(session_factory, llm)
 
