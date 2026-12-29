@@ -61,12 +61,6 @@ _PRODUCT_BUDGET_CUE = re.compile(
     r"budget|price\s+range|mad|dhs?)\b",
     re.IGNORECASE,
 )
-_PRODUCT_SHOPPING_ACTION = re.compile(
-    r"\\b(?:find|search|look\\s+for|recommend|suggest|compare|buy|purchase|"
-    r"shop\\s+for|i\\s+need|i\\s+want|looking\\s+for|show\\s+me|"
-    r"best)\\b",
-    re.IGNORECASE,
-)
 _PRODUCT_BUDGET_CUE = re.compile(
     r"\\b(?:under|below|less\\s+than|up\\s+to|at\\s+most|maximum|max|"
     r"budget|price\\s+range|mad|dhs?)\\b",
