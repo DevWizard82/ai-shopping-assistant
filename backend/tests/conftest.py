@@ -6,6 +6,8 @@ from uuid import uuid4
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-chars"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["ENVIRONMENT"] = "test"
+os.environ["AGENT_ENABLED"] = "false"
+os.environ["SMTP_HOST"] = ""
 
 from collections.abc import AsyncGenerator
 

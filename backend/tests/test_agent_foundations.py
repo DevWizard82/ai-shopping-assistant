@@ -338,4 +338,4 @@ def test_agent_disabled_by_default(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-chars")
     monkeypatch.delenv("AGENT_ENABLED", raising=False)
 
-    assert Settings().agent_enabled is False
+    assert Settings(_env_file=None).agent_enabled is False

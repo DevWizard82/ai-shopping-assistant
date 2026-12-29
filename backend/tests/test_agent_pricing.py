@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -15,7 +16,7 @@ from app.agents.llm import LlmResponse, LlmToolCall
 from app.agents.policies import ToolPolicy
 from app.agents.tools.defaults import build_agent_registry
 from app.agents.tools.pricing import build_pricing_registry
-from app.agents.tools.registry import ToolErrorCode
+from app.agents.tools.registry import ToolErrorCode, ToolInput, ToolRegistry, ToolSpec
 from app.api.dependencies import get_session_factory
 from app.api.routes.agent import get_agent_llm_client, get_agent_settings
 from app.core.config import Settings
@@ -782,9 +783,14 @@ def test_agent_registry_preserves_catalogue_and_adds_pricing_tools():
         "get_landed_cost_estimate",
         "get_landed_cost_insight",
         "get_shipping_profile",
-        "ultrapc_search",
+        "discover_products",
     }
-    assert all(not spec.policy.mutating for spec in specs)
+    discovery = registry.get("discover_products")
+    assert discovery.policy.mutating is True
+    assert discovery.policy.requires_confirmation is True
+    assert all(
+        not spec.policy.mutating for spec in specs if spec.name != "discover_products"
+    )
     contracts = registry.contracts_for(UserRole.USER)
     names = {contract["name"] for contract in contracts}
     assert PRICING_TOOLS <= names
@@ -813,6 +819,111 @@ async def test_graph_exposes_all_read_only_tools_to_the_model(session_factory):
     }
     assert PRICING_TOOLS <= tool_names
     assert steps[0]["kind"] == "llm"
+
+
+async def test_graph_runs_authorized_discovery_before_llm_and_keeps_source_evidence(
+    session_factory,
+):
+    product_id = str(uuid4())
+    source_url = "https://retailer.example/products/mouse"
+    calls = []
+
+    class EmptyInput(ToolInput):
+        pass
+
+    async def discover(_arguments, _context):
+        calls.append(True)
+        return {
+            "status": "completed",
+            "results": [{"product_id": product_id, "source_url": source_url}],
+        }
+
+    registry = ToolRegistry()
+    registry.register(
+        ToolSpec(
+            name="discover_products",
+            description="Search matching supported retailers.",
+            input_model=EmptyInput,
+            policy=ToolPolicy(
+                mutating=True,
+                requires_confirmation=True,
+                max_calls_per_run=1,
+            ),
+            handler=discover,
+        )
+    )
+    context = replace(
+        _context(session_factory),
+        user_query="Quiet ergonomic Bluetooth mouse under 1200 MAD",
+        retailer_discovery_authorized=True,
+    )
+    llm = ScriptedLlm([LlmResponse(content="One source-backed product found.")])
+    steps = []
+
+    async def record_step(**fields):
+        steps.append(fields)
+
+    outcome = await build_agent_graph(
+        llm=llm,
+        registry=registry,
+        context=context,
+        record_step=record_step,
+        limits=GraphLimits(max_steps=4, total_timeout_seconds=5),
+    )(context.user_query)
+
+    assert calls == [True]
+    assert outcome.product_ids == [product_id]
+    assert steps[0]["kind"] == "tool"
+    assert steps[0]["tool_name"] == "discover_products"
+    assert all(
+        tool["function"]["name"] != "discover_products"
+        for tool in llm.calls[0]["tools"]
+    )
+    assert source_url in llm.calls[0]["messages"][-1]["content"]
+
+
+async def test_graph_does_not_run_discovery_for_informational_requests(
+    session_factory,
+):
+    calls = []
+
+    class EmptyInput(ToolInput):
+        pass
+
+    async def discover(_arguments, _context):
+        calls.append(True)
+        return {}
+
+    registry = ToolRegistry()
+    registry.register(
+        ToolSpec(
+            name="discover_products",
+            description="Search matching supported retailers.",
+            input_model=EmptyInput,
+            policy=ToolPolicy(
+                mutating=True,
+                requires_confirmation=True,
+                max_calls_per_run=1,
+            ),
+            handler=discover,
+        )
+    )
+    context = _context(session_factory)
+    llm = ScriptedLlm(
+        [LlmResponse(content="Bluetooth is a wireless standard.")]
+    )
+
+    outcome = await build_agent_graph(
+        llm=llm,
+        registry=registry,
+        context=context,
+        record_step=lambda **_fields: asyncio.sleep(0),
+        limits=GraphLimits(max_steps=4, total_timeout_seconds=5),
+    )("What is Bluetooth?")
+
+    assert outcome.answer == "Bluetooth is a wireless standard."
+    assert calls == []
+    assert llm.calls[0]["messages"][-1]["content"] == "What is Bluetooth?"
 
 
 @pytest.mark.parametrize(

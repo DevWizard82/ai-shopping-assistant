@@ -509,14 +509,17 @@ def test_owner_scoped_registry_tools_are_read_only_bounded_and_strict():
 
 def test_combined_registry_preserves_all_tools_and_role_filtering():
     registry = build_agent_registry()
-    expected = CATALOGUE_TOOLS | PRICING_TOOLS | OWNER_SCOPED_TOOLS | {"ultrapc_search"}
+    expected = CATALOGUE_TOOLS | PRICING_TOOLS | OWNER_SCOPED_TOOLS | {"discover_products"}
     for role in (UserRole.USER, UserRole.CURATOR, UserRole.ADMIN):
         assert {spec.name for spec in registry.tools_for(role)} == expected
         contracts = registry.contracts_for(role)
         assert {contract["name"] for contract in contracts} == expected
         assert all("handler" not in contract for contract in contracts)
+    assert registry.get("discover_products").policy.requires_confirmation
     assert all(
-        not spec.policy.mutating for spec in registry.tools_for(UserRole.USER)
+        not spec.policy.mutating
+        for spec in registry.tools_for(UserRole.USER)
+        if spec.name != "discover_products"
     )
 
 

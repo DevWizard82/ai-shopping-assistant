@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -16,6 +15,7 @@ from app.agents import metrics
 from app.agents.context import AgentContext
 from app.agents.events import emit_event
 from app.agents.graph import GraphLimits, build_agent_graph
+from app.agents.intent import ShoppingIntent, classify_shopping_request
 from app.agents.llm import LlmClient, LlmProviderError
 from app.agents.tools.registry import ToolRegistry
 from app.cache.service import CacheService, NullCache
@@ -26,22 +26,6 @@ from app.schemas.agent_execution import AgentEvidenceRead, AgentExecutionRead
 from app.services import AgentRunService, ShoppingSessionService
 
 logger = logging.getLogger(__name__)
-
-_RETAILER_SEARCH_ACTION = re.compile(
-    r"\b(?:search|find|look\s+for|look\s+up|check|browse)\b", re.IGNORECASE
-)
-_RETAILER_REFERENCE = re.compile(
-    r"\b(?:ultra\s*pc|retailers?|stores?|shops?)\b", re.IGNORECASE
-)
-
-
-def _explicitly_requests_retailer_discovery(query: str) -> bool:
-    """Require retailer and search intent in the user's own request."""
-    return bool(
-        _RETAILER_SEARCH_ACTION.search(query)
-        and _RETAILER_REFERENCE.search(query)
-    )
-
 
 class AgentExecutionTimeoutError(Exception):
     """The total execution budget expired."""
@@ -234,6 +218,19 @@ class AgentExecutionService:
             if not isinstance(query, str) or not query.strip():
                 raise ValueError("agent run query is empty")
             query = query.strip()[: self.max_input_chars]
+            requested_currency = input_data.get("currency")
+            currency = (
+                requested_currency
+                if isinstance(requested_currency, str)
+                and len(requested_currency) == 3
+                and requested_currency.isascii()
+                and requested_currency.isalpha()
+                else None
+            )
+            shopping_request = classify_shopping_request(
+                query,
+                default_currency=currency,
+            )
 
             context = AgentContext(
                 user_id=user_id,
@@ -243,8 +240,10 @@ class AgentExecutionService:
                 request_id=request_id,
                 session_factory=self.session_factory,
                 cache=self.cache,
-                explicit_retailer_discovery=(
-                    _explicitly_requests_retailer_discovery(query)
+                user_query=query,
+                currency=currency,
+                retailer_discovery_authorized=(
+                    shopping_request.intent is ShoppingIntent.DISCOVERY
                 ),
                 clock=self.clock,
             )

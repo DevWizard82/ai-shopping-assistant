@@ -10,6 +10,7 @@ const {
   buildTurnFromExecution,
   classifyAgentExecutionError,
   collectRunProductIds,
+  extractRetailerProducts,
   reconstructTurnsFromHistory,
 } = require('./agent-execution.ts');
 
@@ -210,6 +211,63 @@ test('buildEvidenceSources ignores failed calls and non-HTTP URLs', () => {
 
   assert.equal(sources.length, 1);
   assert.equal(sources[0].url, 'https://example.com/ok');
+});
+
+test('discovery execution evidence renders only returned retailer product data', () => {
+  const evidence = [
+    {
+      tool_name: 'discover_products',
+      tool_call_id: 'discover-1',
+      ok: true,
+      arguments: {},
+      result: {
+        status: 'completed',
+        ingestion_status: 'succeeded',
+        results: [
+          {
+            listing_id: 'persisted-listing-id',
+            product_id: 'persisted-product-id',
+            title: 'Quiet ergonomic Bluetooth mouse',
+            brand: 'SourceBrand',
+            retailer: 'UltraPC',
+            retailer_slug: 'ultrapc',
+            price: '999.00',
+            currency: 'MAD',
+            image_url: 'https://ultrapc.example/images/mouse.jpg',
+            source_url: 'https://ultrapc.example/products/mouse',
+            availability: 'in_stock',
+            condition: null,
+            specifications: { connectivity: 'Bluetooth', click_noise: 'quiet' },
+            constraints: {
+              bluetooth: 'verified',
+              ergonomic: 'verified',
+              quiet_clicks: 'verified',
+              maximum_price: 'within_budget',
+            },
+            budget_match: true,
+            match_type: 'exact',
+          },
+        ],
+      },
+      error_code: null,
+    },
+  ];
+
+  const products = extractRetailerProducts(evidence);
+  const sources = buildEvidenceSources(evidence);
+
+  assert.equal(products.length, 1);
+  assert.equal(products[0].title, 'Quiet ergonomic Bluetooth mouse');
+  assert.equal(products[0].brand, 'SourceBrand');
+  assert.equal(products[0].listingId, 'persisted-listing-id');
+  assert.equal(products[0].price, 999);
+  assert.equal(products[0].matchType, 'exact');
+  assert.deepEqual(products[0].specifications, {
+    connectivity: 'Bluetooth',
+    click_noise: 'quiet',
+  });
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].url, 'https://ultrapc.example/products/mouse');
 });
 
 test('persisted execution history reconstructs completed, failed, running, and cancelled runs chronologically', () => {

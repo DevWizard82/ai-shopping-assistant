@@ -79,7 +79,7 @@ async def test_e2e_authenticated_user_can_execute_agent_and_see_evidence(client,
 
     session_resp = await client.post(
         "/api/v1/shopping-sessions/",
-        json={"query": "Find Atlas Phone X"},
+        json={"query": "Search my saved catalogue for Atlas Phone X"},
         headers=headers,
     )
     assert session_resp.status_code == 201

@@ -55,7 +55,11 @@ import {
   type PlanStep,
   type SourceItem,
 } from "@/components/ai-elements";
-import { type AgentRetailerProduct } from "@/lib/agent-execution";
+import {
+  extractRetailerProducts,
+  extractRetailerProductsFromRun,
+  type AgentRetailerProduct,
+} from "@/lib/agent-execution";
 import {
   Badge,
   Banner,
@@ -303,11 +307,6 @@ export default function SessionsScreen() {
   const [wishlist, setWishlist] = useState<WishlistItemRead[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Retailer products from execution evidence
-  const [retailerProducts, setRetailerProducts] = useState<
-    AgentRetailerProduct[]
-  >([]);
-
   // Active chat state
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -432,6 +431,19 @@ export default function SessionsScreen() {
                 toNumber(session.budget_max),
               );
 
+        const persistedRetailerProducts = runList.flatMap(
+          extractRetailerProductsFromRun,
+        );
+        const latestCompletedRun = runList.find(
+          (run) =>
+              run.status === "completed" &&
+              typeof run.output_data?.answer === "string" &&
+              run.output_data.answer.trim(),
+        );
+        const persistedAnswer =
+          typeof latestCompletedRun?.output_data?.answer === "string"
+              ? latestCompletedRun.output_data.answer.trim()
+              : null;
         const top = fallbackPicks[0];
         const sources: SourceItem[] = fallbackPicks.map((p) => ({
           id: p.listing.id,
@@ -439,6 +451,23 @@ export default function SessionsScreen() {
           url: p.listing.url,
           priceLabel: formatMoney(p.listing.price, p.listing.currency),
         }));
+        sources.push(
+          ...persistedRetailerProducts.flatMap((product) =>
+            product.sourceUrl
+              ? [
+                  {
+                    id: product.listingId ?? product.sourceUrl,
+                    label: product.retailer ?? "Retailer",
+                    url: product.sourceUrl,
+                    priceLabel:
+                      product.price !== null && product.currency
+                        ? formatMoney(product.price, product.currency)
+                        : undefined,
+                  },
+                ]
+              : [],
+          ),
+        );
 
         const budgetLabel =
           session.budget_min || session.budget_max
@@ -452,9 +481,9 @@ export default function SessionsScreen() {
           budgetLabel,
           timestamp: formatShortDate(session.created_at),
           mode: "deep",
-          assistantText: top
+          assistantText: persistedAnswer ?? (top
             ? `Here are the top matches for "${session.query}". Best current price is ${formatMoney(top.listing.price, top.listing.currency)} at ${top.retailer?.name ?? top.listing.seller_name ?? "a verified store"}. You can add any pick to My List or run a full MAD customs & shipping estimate right below.`
-            : `Your shopping request "${session.query}" is saved. Once matching retail offers are tracked, they will appear right here.`,
+            : `Your shopping request "${session.query}" is saved. Once matching retail offers are tracked, they will appear right here.`),
           reasoningSummary: `Restored saved session (${fallbackPicks.length} ${fallbackPicks.length === 1 ? "match" : "matches"})`,
           reasoningDetails: `Loaded persisted shopping session created ${formatShortDate(session.created_at)} with ${resList.length} saved ranked results and ${runList.length} agent execution logs.`,
           durationLabel: session.status.replace("_", " "),
@@ -509,7 +538,7 @@ export default function SessionsScreen() {
             },
           ],
           picks: fallbackPicks,
-          retailerProducts: [],
+          retailerProducts: persistedRetailerProducts,
           sources,
           confirmationState:
             top && wishlistByProduct.has(top.listing.product_id)
@@ -548,6 +577,8 @@ export default function SessionsScreen() {
     setFeedback(null);
     setPrompt("");
     const started = Date.now();
+    let externalProducts: AgentRetailerProduct[] = [];
+    let executionUnavailable = false;
 
     try {
       // 1. Live search against backend listings (with full catalogue fallback)
@@ -655,9 +686,16 @@ export default function SessionsScreen() {
               cleanup();
             }, 500);
 
-            if (execution?.answer?.trim()) {
-              liveAnswer = execution.answer.trim();
+            if (execution) {
+              externalProducts = extractRetailerProducts(execution.evidence);
+              if (execution.answer?.trim()) {
+                liveAnswer = execution.answer.trim();
+              }
+            } else {
+              executionUnavailable = true;
             }
+          } else {
+            executionUnavailable = true;
           }
 
           await sessionsApi
@@ -682,16 +720,37 @@ export default function SessionsScreen() {
 
       const assistantText =
         liveAnswer ??
-        (top
+        (executionUnavailable
+          ? top
+            ? `The live assistant could not complete this search. These are stored catalogue offers only: ${top.product?.name ?? top.listing.title} at ${formatMoney(top.listing.price, top.listing.currency)}.`
+            : "The live assistant could not complete this search, and no stored catalogue offers matched."
+          : top
           ? `I compared ${combinedListings.length} tracked offers for "${rawQuery}". The standout pick is ${top.product?.name ?? top.listing.title} at ${formatMoney(top.listing.price, top.listing.currency)} from ${top.retailer?.name ?? top.listing.seller_name ?? "a tracked store"}${savingsNote}. Tap "Estimate MAD cost" on any card to include shipping, FX, and Moroccan customs.`
           : `I searched the tracked catalogue for "${rawQuery}" and didn't find a direct store listing yet. Try a broader product keyword or check Explore Deals for newly added items.`);
 
-      const sources: SourceItem[] = picks.map((p) => ({
-        id: p.listing.id,
-        label: p.retailer?.name ?? p.listing.seller_name ?? "Tracked store",
-        url: p.listing.url,
-        priceLabel: formatMoney(p.listing.price, p.listing.currency),
-      }));
+      const sources: SourceItem[] = [
+        ...picks.map((p) => ({
+          id: p.listing.id,
+          label: p.retailer?.name ?? p.listing.seller_name ?? "Tracked store",
+          url: p.listing.url,
+          priceLabel: formatMoney(p.listing.price, p.listing.currency),
+        })),
+        ...externalProducts.flatMap((product) =>
+          product.sourceUrl
+            ? [
+                {
+                  id: product.listingId ?? product.sourceUrl,
+                  label: product.retailer ?? "Retailer",
+                  url: product.sourceUrl,
+                  priceLabel:
+                    product.price !== null && product.currency
+                      ? formatMoney(product.price, product.currency)
+                      : undefined,
+                },
+              ]
+            : [],
+        ),
+      ];
 
       const nextTurn: ChatTurn = {
         id: `turn-${Date.now()}`,
@@ -763,7 +822,7 @@ export default function SessionsScreen() {
           },
         ],
         picks,
-        retailerProducts: [],
+        retailerProducts: externalProducts,
         sources,
         confirmationState:
           top && wishlistByProduct.has(top.listing.product_id)
@@ -1349,12 +1408,13 @@ export default function SessionsScreen() {
                   {turn.retailerProducts.length > 0 ? (
                     <View style={styles.picksStack}>
                       <Text style={[styles.sectionTitle, { color: theme.ink }]}>
-                        Products from UltraPC
+                        Products from supported retailers
                       </Text>
                       {turn.retailerProducts.map((product) => (
                         <ProductCard
                           key={product.id}
                           title={product.title}
+                          brand={product.brand}
                           retailer={product.retailer}
                           price={product.price}
                           currency={product.currency}
@@ -1362,6 +1422,10 @@ export default function SessionsScreen() {
                           sourceUrl={product.sourceUrl}
                           availability={product.availability}
                           condition={product.condition}
+                          specifications={product.specifications}
+                          constraints={product.constraints}
+                          budgetMatch={product.budgetMatch}
+                          matchType={product.matchType}
                         />
                       ))}
                     </View>
