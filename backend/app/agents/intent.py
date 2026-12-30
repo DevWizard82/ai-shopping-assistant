@@ -46,7 +46,7 @@ _CATEGORY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("electronics.gpu", re.compile(r"\b(?:gpus?|graphics cards?)\b", re.IGNORECASE)),
     ("electronics.motherboard", re.compile(r"\bmotherboards?\b", re.IGNORECASE)),
     ("electronics.laptop", re.compile(r"\b(?:laptops?|notebooks?)\b", re.IGNORECASE)),
-    ("electronics.desktop", re.compile(r"\b(?:desktop pcs?|computers?)\b", re.IGNORECASE)),
+    ("electronics.desktop", re.compile(r"\b(?:desktop(?:\s+pcs?)?|computers?|towers?)\b", re.IGNORECASE)),
     ("electronics.monitor", re.compile(r"\bmonitors?\b", re.IGNORECASE)),
     ("electronics.networking", re.compile(r"\b(?:routers?|networking equipment)\b", re.IGNORECASE)),
     ("home.furniture", re.compile(r"\b(?:chairs?|sofas?|couches?|beds?|desks?|storage|lighting|decoration)\b", re.IGNORECASE)),
